@@ -3,14 +3,17 @@ package br.com.cobrinha;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -18,6 +21,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -44,6 +48,8 @@ public final class MainActivity extends Activity {
     private TextView scoreText, bestText, cardTitle, cardMessage;
     private Button pauseButton, newGameButton, continueButton;
     private LinearLayout card;
+    private LinearLayout content, header;
+    private FrameLayout arena;
     private Board board;
 
     @Override
@@ -51,9 +57,7 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         storage = getSharedPreferences("game", MODE_PRIVATE);
         best = storage.getInt("best", 0);
         game.reset();
@@ -66,38 +70,22 @@ public final class MainActivity extends Activity {
             applyInsets(root, insets);
             return insets;
         });
-        LinearLayout content = column();
-        content.setGravity(Gravity.CENTER_HORIZONTAL);
-        FrameLayout.LayoutParams contentParams = new FrameLayout.LayoutParams(
-                -1, -2, Gravity.CENTER);
-        contentParams.leftMargin = contentParams.rightMargin = dp(20);
-        root.addView(content, contentParams);
+        content = column();
+        root.addView(content, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout title = column();
-        TextView subtitle = label("ARCADE  /  2.5D", 11, LIME, true);
-        subtitle.setLetterSpacing(.18f);
-        title.addView(subtitle);
-        TextView heading = label("Cobrinha", 38, WHITE, true);
-        heading.setLetterSpacing(-.05f);
-        title.addView(heading);
-        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        header = new LinearLayout(this);
+        scoreText = addStat(header, "PONTOS", LIME, 6);
+        bestText = addStat(header, "RECORDE", WHITE, 6);
         pauseButton = button("Ⅱ", false);
         pauseButton.setTextSize(20);
         pauseButton.setOnClickListener(view -> {
             if (state == State.PLAYING) pause(State.PAUSED);
             else if (state == State.PAUSED) start(false);
         });
-        header.addView(pauseButton, new LinearLayout.LayoutParams(dp(52), dp(48)));
-        content.addView(header, row(0, 14));
+        header.addView(pauseButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        content.addView(header, row(0, 6));
 
-        LinearLayout statistics = new LinearLayout(this);
-        scoreText = addStat(statistics, "PONTOS", LIME, 8);
-        bestText = addStat(statistics, "RECORDE", WHITE, 0);
-        content.addView(statistics, row(0, 12));
-
-        FrameLayout arena = new Square(this);
+        arena = new Square(this);
         board = new Board(this);
         arena.addView(board, new FrameLayout.LayoutParams(-1, -1));
         card = column();
@@ -123,16 +111,71 @@ public final class MainActivity extends Activity {
         arena.addView(card, panel);
         content.addView(arena, row(0, 0));
 
-        TextView hint = label("Deslize para virar", 13, MUTED, false);
-        hint.setGravity(Gravity.CENTER);
-        content.addView(hint, row(12, 0));
+        arrange(getResources().getConfiguration());
         setContentView(root);
+        enterFullscreen();
         changeState(State.MENU);
         updateScore();
     }
 
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        arrange(configuration);
+        enterFullscreen();
+    }
+
+    private void arrange(Configuration configuration) {
+        boolean landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE;
+        content.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams group = (FrameLayout.LayoutParams) content.getLayoutParams();
+        group.width = landscape ? -2 : -1;
+        group.setMargins(dp(6), dp(4), dp(6), dp(4));
+        content.setLayoutParams(group);
+
+        header.setOrientation(landscape ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams bar = landscape ? new LinearLayout.LayoutParams(dp(100), -2) : row(0, 6);
+        if (landscape) bar.rightMargin = dp(6);
+        header.setLayoutParams(bar);
+        for (int i = 0; i < 2; i++) {
+            LinearLayout.LayoutParams stat = landscape
+                    ? row(0, 6) : new LinearLayout.LayoutParams(0, -2, 1);
+            if (!landscape) stat.rightMargin = dp(6);
+            header.getChildAt(i).setLayoutParams(stat);
+        }
+        pauseButton.setLayoutParams(new LinearLayout.LayoutParams(landscape ? -1 : dp(48), dp(48)));
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) enterFullscreen();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void enterFullscreen() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
     @SuppressWarnings("deprecation")
     private static void applyInsets(View view, WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets cutout = insets.getInsetsIgnoringVisibility(WindowInsets.Type.displayCutout());
+            view.setPadding(cutout.left, cutout.top, cutout.right, cutout.bottom);
+            return;
+        }
         view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                 insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
     }
@@ -195,7 +238,7 @@ public final class MainActivity extends Activity {
             case MENU:
                 cardTitle.setText("Menu");
                 cardMessage.setText(canContinue ? "Partida salva neste aparelho."
-                        : "Pegue as frutas e desvie das bordas.");
+                        : "Deslize para virar e pegar as frutas.");
                 break;
             case PAUSED:
                 cardTitle.setText("Pausa");
@@ -232,9 +275,11 @@ public final class MainActivity extends Activity {
         protected void onMeasure(int widthSpec, int heightSpec) {
             int side = MeasureSpec.getSize(widthSpec);
             if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
-                side = Math.min(side, Math.max(0, MeasureSpec.getSize(heightSpec) - dp(35)));
+                side = Math.min(side, MeasureSpec.getSize(heightSpec));
             }
             int exact = MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY);
+            int panelWidth = Math.min(dp(230), Math.max(0, side - dp(12)));
+            if (card.getLayoutParams().width != panelWidth) card.getLayoutParams().width = panelWidth;
             super.onMeasure(exact, exact);
         }
     }
