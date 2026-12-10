@@ -30,16 +30,19 @@ public final class MainActivity extends Activity {
     private static final int MUTED = 0xffa5bdb2;
     private static final int LIME = 0xffc7fa77;
 
-    private enum State { READY, PLAYING, PAUSED, LOST, WON }
+    private static final String SAVED_GAME = "saved_game";
+
+    private enum State { MENU, PLAYING, PAUSED, LOST, WON }
 
     private final SnakeGame game = new SnakeGame();
-    private State state = State.READY;
+    private State state = State.MENU;
     private SharedPreferences storage;
+    private boolean canContinue;
     private int best;
     private long tick, interval;
     private float progress = 1;
     private TextView scoreText, bestText, cardTitle, cardMessage;
-    private Button pauseButton, actionButton;
+    private Button pauseButton, newGameButton, continueButton;
     private LinearLayout card;
     private Board board;
 
@@ -54,6 +57,8 @@ public final class MainActivity extends Activity {
         storage = getSharedPreferences("game", MODE_PRIVATE);
         best = storage.getInt("best", 0);
         game.reset();
+        canContinue = game.restore(storage.getString(SAVED_GAME, null));
+        if (canContinue) progress = 0;
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BACKGROUND);
@@ -81,8 +86,8 @@ public final class MainActivity extends Activity {
         pauseButton = button("Ⅱ", false);
         pauseButton.setTextSize(20);
         pauseButton.setOnClickListener(view -> {
-            if (state == State.PLAYING) changeState(State.PAUSED);
-            else if (state == State.PAUSED) activate();
+            if (state == State.PLAYING) pause(State.PAUSED);
+            else if (state == State.PAUSED) start(false);
         });
         header.addView(pauseButton, new LinearLayout.LayoutParams(dp(52), dp(48)));
         content.addView(header, row(0, 14));
@@ -105,9 +110,14 @@ public final class MainActivity extends Activity {
         cardMessage = label("", 13, MUTED, false);
         cardMessage.setGravity(Gravity.CENTER);
         card.addView(cardMessage, row(5, 13));
-        actionButton = button("", true);
-        actionButton.setOnClickListener(view -> activate());
-        card.addView(actionButton, new LinearLayout.LayoutParams(-1, dp(48)));
+        newGameButton = button("Novo jogo", true);
+        newGameButton.setOnClickListener(view -> start(true));
+        card.addView(newGameButton, new LinearLayout.LayoutParams(-1, dp(48)));
+        continueButton = button("Continuar", false);
+        continueButton.setOnClickListener(view -> start(false));
+        LinearLayout.LayoutParams continueParams = new LinearLayout.LayoutParams(-1, dp(48));
+        continueParams.topMargin = dp(8);
+        card.addView(continueButton, continueParams);
         FrameLayout.LayoutParams panel = new FrameLayout.LayoutParams(
                 dp(230), -2, Gravity.CENTER);
         arena.addView(card, panel);
@@ -117,7 +127,7 @@ public final class MainActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         content.addView(hint, row(12, 0));
         setContentView(root);
-        changeState(State.READY);
+        changeState(State.MENU);
         updateScore();
     }
 
@@ -129,21 +139,36 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (state == State.PLAYING) pause(State.MENU);
         super.onPause();
-        if (state == State.PLAYING) changeState(State.PAUSED);
     }
 
-    private void activate() {
-        long now = SystemClock.elapsedRealtimeNanos();
-        if (state == State.PAUSED) {
-            tick = now - (long) (progress * interval);
-        } else {
+    private void pause(State next) {
+        saveGame();
+        changeState(next);
+    }
+
+    private void saveGame() {
+        canContinue = true;
+        storage.edit().putString(SAVED_GAME, game.snapshot()).apply();
+    }
+
+    private void endGame(State next) {
+        canContinue = false;
+        storage.edit().remove(SAVED_GAME).apply();
+        changeState(next);
+    }
+
+    private void start(boolean newGame) {
+        if (!newGame && !canContinue) return;
+        if (newGame) {
             game.reset();
             progress = 0;
-            interval = game.stepDuration();
-            tick = now - interval / 3;
             updateScore();
+            saveGame();
         }
+        interval = game.stepDuration();
+        tick = SystemClock.elapsedRealtimeNanos() - (long) (progress * interval);
         changeState(State.PLAYING);
     }
 
@@ -163,22 +188,23 @@ public final class MainActivity extends Activity {
         pauseButton.setText(next == State.PAUSED ? "▶" : "Ⅱ");
         pauseButton.setContentDescription(next == State.PAUSED ? "Continuar" : "Pausar");
         card.setVisibility(next == State.PLAYING ? View.GONE : View.VISIBLE);
+        continueButton.setEnabled(canContinue);
+        continueButton.setAlpha(canContinue ? 1f : .45f);
+        continueButton.setVisibility(next == State.LOST || next == State.WON ? View.GONE : View.VISIBLE);
         switch (next) {
-            case READY:
-                cardTitle.setText("Pronto?");
-                cardMessage.setText("Pegue as frutas e desvie das bordas.");
-                actionButton.setText("Jogar");
+            case MENU:
+                cardTitle.setText("Menu");
+                cardMessage.setText(canContinue ? "Partida salva neste aparelho."
+                        : "Pegue as frutas e desvie das bordas.");
                 break;
             case PAUSED:
                 cardTitle.setText("Pausa");
-                cardMessage.setText("Sua partida está esperando.");
-                actionButton.setText("Continuar");
+                cardMessage.setText("Partida salva neste aparelho.");
                 break;
             case LOST:
             case WON:
                 cardTitle.setText(next == State.WON ? "Arena completa!" : "Fim de jogo");
                 cardMessage.setText(game.score == 1 ? "1 ponto" : game.score + " pontos");
-                actionButton.setText("Jogar de novo");
                 break;
             case PLAYING:
                 break;
@@ -298,18 +324,19 @@ public final class MainActivity extends Activity {
                 if (!game.step()) {
                     progress = 1;
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                    changeState(State.LOST);
+                    endGame(State.LOST);
                     return;
                 }
                 interval = game.stepDuration();
-                if (oldScore != game.score) {
-                    updateScore();
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                }
+                if (oldScore != game.score) updateScore();
                 if (game.food < 0) {
                     progress = 1;
-                    changeState(State.WON);
+                    endGame(State.WON);
                     return;
+                }
+                if (oldScore != game.score) {
+                    saveGame();
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 }
             }
             progress = Math.min(1f, (now - tick) / (float) interval);

@@ -25,6 +25,45 @@ final class SnakeGame {
         food = 13 + SIZE * 9;
     }
 
+    String snapshot() {
+        StringBuilder data = new StringBuilder("1,").append(direction).append(',').append(food);
+        for (int i = 0; i < length; i++) data.append(',').append(cells[i]);
+        return data.toString();
+    }
+
+    boolean restore(String snapshot) {
+        if (snapshot == null) return false;
+        String[] values = snapshot.split(",", -1);
+        int count = values.length - 3;
+        if (count < 5 || count >= CAPACITY || !values[0].equals("1")) return false;
+        try {
+            int savedDirection = Integer.parseInt(values[1]);
+            int savedFood = Integer.parseInt(values[2]);
+            if (savedDirection < RIGHT || savedDirection > UP
+                    || savedFood < 0 || savedFood >= CAPACITY) return false;
+
+            int[] savedCells = new int[count];
+            boolean[] occupied = new boolean[CAPACITY];
+            occupied[savedFood] = true;
+            for (int i = 0; i < count; i++) {
+                int cell = Integer.parseInt(values[i + 3]);
+                if (cell < 0 || cell >= CAPACITY || occupied[cell]) return false;
+                occupied[cell] = true;
+                savedCells[i] = cell;
+            }
+            System.arraycopy(savedCells, 0, cells, 0, count);
+            System.arraycopy(savedCells, 0, previous, 0, count);
+            length = count;
+            score = count - 5;
+            direction = savedDirection;
+            food = savedFood;
+            pending = 0;
+            return true;
+        } catch (NumberFormatException invalidSave) {
+            return false;
+        }
+    }
+
     void turn(int next) {
         int last = pending == 0 ? direction : turns[pending - 1];
         if (((last ^ next) & 1) == 0 || pending == turns.length) return;
