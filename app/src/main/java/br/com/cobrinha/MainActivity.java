@@ -1,6 +1,7 @@
 package br.com.cobrinha;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
@@ -9,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -20,9 +22,11 @@ import android.view.KeyEvent;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.Button;
+import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -35,10 +39,12 @@ public final class MainActivity extends Activity {
     private static final int LIME = 0xffc7fa77;
 
     private static final String SAVED_GAME = "saved_game";
+    private static final String SAVED_SKIN = "saved_skin";
 
     private enum State { MENU, PLAYING, PAUSED, LOST, WON }
 
     private final SnakeGame game = new SnakeGame();
+    private SnakeSkin skin = SnakeSkin.CLASSIC;
     private State state = State.MENU;
     private SharedPreferences storage;
     private boolean canContinue;
@@ -62,7 +68,10 @@ public final class MainActivity extends Activity {
         best = storage.getInt("best", 0);
         game.reset();
         canContinue = game.restore(storage.getString(SAVED_GAME, null));
-        if (canContinue) progress = 0;
+        if (canContinue) {
+            progress = 0;
+            skin = SnakeSkin.fromId(storage.getString(SAVED_SKIN, null));
+        }
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BACKGROUND);
@@ -80,7 +89,7 @@ public final class MainActivity extends Activity {
         pauseButton.setTextSize(20);
         pauseButton.setOnClickListener(view -> {
             if (state == State.PLAYING) pause(State.PAUSED);
-            else if (state == State.PAUSED) start(false);
+            else if (state == State.PAUSED) resumeGame();
         });
         header.addView(pauseButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         content.addView(header, row(0, 6));
@@ -99,10 +108,10 @@ public final class MainActivity extends Activity {
         cardMessage.setGravity(Gravity.CENTER);
         card.addView(cardMessage, row(5, 13));
         newGameButton = button("Novo jogo", true);
-        newGameButton.setOnClickListener(view -> start(true));
+        newGameButton.setOnClickListener(view -> showSkinPicker());
         card.addView(newGameButton, new LinearLayout.LayoutParams(-1, dp(48)));
         continueButton = button("Continuar", false);
-        continueButton.setOnClickListener(view -> start(false));
+        continueButton.setOnClickListener(view -> resumeGame());
         LinearLayout.LayoutParams continueParams = new LinearLayout.LayoutParams(-1, dp(48));
         continueParams.topMargin = dp(8);
         card.addView(continueButton, continueParams);
@@ -193,23 +202,59 @@ public final class MainActivity extends Activity {
 
     private void saveGame() {
         canContinue = true;
-        storage.edit().putString(SAVED_GAME, game.snapshot()).apply();
+        storage.edit().putString(SAVED_GAME, game.snapshot()).putString(SAVED_SKIN, skin.id).apply();
     }
 
     private void endGame(State next) {
         canContinue = false;
-        storage.edit().remove(SAVED_GAME).apply();
+        storage.edit().remove(SAVED_GAME).remove(SAVED_SKIN).apply();
         changeState(next);
     }
 
-    private void start(boolean newGame) {
-        if (!newGame && !canContinue) return;
-        if (newGame) {
-            game.reset();
-            progress = 0;
-            updateScore();
-            saveGame();
-        }
+    private void showSkinPicker() {
+        SnakeSkin[] skins = SnakeSkin.values();
+        ArrayAdapter<SnakeSkin> choices = new ArrayAdapter<SnakeSkin>(
+                this, android.R.layout.simple_list_item_1, skins) {
+            @Override
+            public boolean areAllItemsEnabled() {
+                return false;
+            }
+
+            @Override
+            public boolean isEnabled(int position) {
+                return skins[position].unlocked(best);
+            }
+
+            @Override
+            public View getView(int position, View recycled, ViewGroup parent) {
+                TextView row = (TextView) super.getView(position, recycled, parent);
+                SnakeSkin choice = skins[position];
+                boolean unlocked = isEnabled(position);
+                String detail = choice.record == 0 ? "" : unlocked ? "  ·  Liberada"
+                        : "  ·  Recorde de " + choice.record + " pontos";
+                row.setText(choice.title + detail);
+                row.setTextColor(unlocked ? choice.head : MUTED);
+                return row;
+            }
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Escolha sua cobra")
+                .setAdapter(choices, (dialog, position) -> {
+                    SnakeSkin choice = skins[position];
+                    if (!choice.unlocked(best)) return;
+                    skin = choice;
+                    game.reset();
+                    progress = 0;
+                    updateScore();
+                    saveGame();
+                    resumeGame();
+                })
+                .setNegativeButton("Voltar", null)
+                .show();
+    }
+
+    private void resumeGame() {
+        if (!canContinue) return;
         interval = game.stepDuration();
         tick = SystemClock.elapsedRealtimeNanos() - (long) (progress * interval);
         changeState(State.PLAYING);
@@ -286,6 +331,7 @@ public final class MainActivity extends Activity {
 
     private final class Board extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path flame = new Path();
         private int finger = -1;
         private float anchorX, anchorY;
         private final float threshold = dp(15);
@@ -356,7 +402,10 @@ public final class MainActivity extends Activity {
             canvas.scale(getWidth() / 20f, getHeight() / 20f);
             drawArena(canvas);
             if (game.food >= 0) drawFruit(canvas, now);
-            for (int i = game.length - 1; i >= 0; i--) drawSegment(canvas, i);
+            float pulse = state == State.PLAYING
+                    ? .5f + .5f * (float) Math.sin((now % 850_000_000L) * Math.PI / 425_000_000d)
+                    : .5f;
+            for (int i = game.length - 1; i >= 0; i--) drawSegment(canvas, i, pulse);
             canvas.restore();
 
         }
@@ -423,7 +472,7 @@ public final class MainActivity extends Activity {
             box(canvas, x + .02f, center - .39f, x + .26f, center - .29f, .05f, LIME);
         }
 
-        private void drawSegment(Canvas canvas, int index) {
+        private void drawSegment(Canvas canvas, int index, float pulse) {
             int from = game.previous[index];
             int to = game.cells[index];
             float x = 1.5f + from % SnakeGame.SIZE
@@ -432,15 +481,23 @@ public final class MainActivity extends Activity {
                     + (to / SnakeGame.SIZE - from / SnakeGame.SIZE) * progress;
             boolean head = index == 0;
             float radius = head ? .46f : .43f - .11f * index / game.length;
+            int surface = skin.surface(index);
 
             paint.setColor(0x6505100a);
             canvas.drawOval(x - radius, y + .15f, x + radius + .13f, y + .49f, paint);
+            if (skin == SnakeSkin.NEON || skin == SnakeSkin.RAINBOW) {
+                float glow = radius + .14f + .08f * pulse;
+                int alpha = 28 + (int) (32 * pulse);
+                paint.setColor((alpha << 24) | (surface & 0x00ffffff));
+                canvas.drawCircle(x, y - .13f, glow, paint);
+            }
             box(canvas, x - radius, y - radius + .04f, x + radius, y + radius + .04f,
-                    .17f, head ? 0xff679139 : 0xff426b37);
+                    .17f, skin.side);
             box(canvas, x - radius, y - radius - .13f, x + radius, y + radius - .13f,
-                    .17f, head ? LIME : 0xff8ac458);
+                    .17f, surface);
             box(canvas, x - radius + .12f, y - radius - .04f,
-                    x + radius - .12f, y - radius + .02f, .03f, head ? 0xffe8ffb3 : 0xffb5e581);
+                    x + radius - .12f, y - radius + .02f, .03f, skin.accent);
+            if (!head) drawSkinDetail(canvas, index, x, y - .13f, radius, pulse, surface);
             if (head) {
                 canvas.save();
                 canvas.translate(x, y - .11f);
@@ -450,6 +507,63 @@ public final class MainActivity extends Activity {
                 canvas.drawCircle(.21f, .16f, .070f, paint);
                 canvas.restore();
             }
+        }
+
+        private void drawSkinDetail(Canvas canvas, int index, float x, float y, float radius,
+                                    float pulse, int surface) {
+            paint.setColor(skin.accent);
+            switch (skin) {
+                case FIRE:
+                    flame.rewind();
+                    flame.moveTo(x - .19f, y + .18f);
+                    flame.quadTo(x - .25f, y + .01f, x - .08f, y - .15f);
+                    flame.quadTo(x - .05f, y + .04f, x + .07f, y - .18f - .10f * pulse);
+                    flame.quadTo(x + .25f, y + .05f, x + .16f, y + .18f);
+                    flame.close();
+                    canvas.drawPath(flame, paint);
+                    break;
+                case ICE:
+                    sparkle(canvas, x, y, .17f, skin.accent);
+                    paint.setStrokeWidth(.035f);
+                    canvas.drawLine(x - .10f, y - .10f, x + .10f, y + .10f, paint);
+                    canvas.drawLine(x + .10f, y - .10f, x - .10f, y + .10f, paint);
+                    canvas.drawCircle(x + .22f, y - .16f, .025f + .025f * pulse, paint);
+                    break;
+                case DOTS:
+                    canvas.drawCircle(x - .16f, y + .06f, .067f, paint);
+                    canvas.drawCircle(x + .13f, y - .11f, .083f, paint);
+                    paint.setColor(0xffffe2f3);
+                    canvas.drawCircle(x + .11f, y - .13f, .028f, paint);
+                    canvas.drawCircle(x + .06f, y + .16f, .043f, paint);
+                    canvas.drawCircle(x - .22f, y - .13f - .08f * pulse,
+                            .020f + .023f * pulse, paint);
+                    break;
+                case NEON:
+                    box(canvas, x - radius + .07f, y - .11f, x + radius - .07f, y + .15f,
+                            .08f, skin.accent);
+                    box(canvas, x - .19f, y - .012f, x - .05f + .24f * pulse, y + .05f,
+                            .025f, surface);
+                    sparkle(canvas, x + .27f, y + .18f, .08f, 0xffdefefa);
+                    break;
+                case RAINBOW:
+                    box(canvas, x - .23f, y + .07f, x + .23f, y + .16f, .04f,
+                            skin.surface(index + 1));
+                    sparkle(canvas, x - .07f, y - .03f, .09f + .07f * pulse, skin.accent);
+                    sparkle(canvas, x + .29f, y - .20f, .06f + .06f * (1f - pulse),
+                            skin.surface(index + 2));
+                    paint.setColor(skin.accent);
+                    canvas.drawCircle(x + .2f, y + .19f, .025f + .02f * pulse, paint);
+                    break;
+                case CLASSIC:
+                    break;
+            }
+        }
+
+        private void sparkle(Canvas canvas, float x, float y, float radius, int color) {
+            paint.setColor(color);
+            paint.setStrokeWidth(.035f);
+            canvas.drawLine(x - radius, y, x + radius, y, paint);
+            canvas.drawLine(x, y - radius, x, y + radius, paint);
         }
 
         private void box(Canvas canvas, float left, float top, float right, float bottom,
