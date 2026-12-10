@@ -71,7 +71,7 @@ final class SnakeGame {
     }
 
     long stepDuration() {
-        return Math.max(75, 155 - score * 4L) * 1_000_000L;
+        return Math.max(90, 180 - score * 4L) * 1_000_000L;
     }
 
     boolean step() {
