@@ -1,6 +1,6 @@
 package br.com.cobrinha;
 
-enum SnakeSkin {
+enum SnakeSkin implements GameOption {
     CLASSIC("classic", "Clássica", 0, 0xffc7fa77, 0xff8ac458, 0xff426b37, 0xffe8ffb3),
     FIRE("fire", "Fogo", 10, 0xffffcc57, 0xfff26738, 0xff993d2f, 0xffffe3a3),
     ICE("ice", "Gelo", 15, 0xffc3faff, 0xff78ceef, 0xff356eaa, 0xfff0ffff),
@@ -25,9 +25,9 @@ enum SnakeSkin {
         this.accent = accent;
     }
 
-    boolean unlocked(int best) {
-        return best >= record;
-    }
+    @Override public String title() { return title; }
+    @Override public int requiredRecord() { return record; }
+    @Override public int menuColor() { return head; }
 
     int surface(int segment) {
         if (this == RAINBOW) return RAINBOW_COLORS[segment % RAINBOW_COLORS.length];

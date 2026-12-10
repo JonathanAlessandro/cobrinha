@@ -3,6 +3,7 @@ package br.com.cobrinha;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
@@ -11,6 +12,7 @@ import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Picture;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -40,11 +42,13 @@ public final class MainActivity extends Activity {
 
     private static final String SAVED_GAME = "saved_game";
     private static final String SAVED_SKIN = "saved_skin";
+    private static final String SAVED_MAP = "saved_map";
 
     private enum State { MENU, PLAYING, PAUSED, LOST, WON }
 
     private final SnakeGame game = new SnakeGame();
     private SnakeSkin skin = SnakeSkin.CLASSIC;
+    private ArenaMap map = ArenaMap.CLASSIC;
     private State state = State.MENU;
     private SharedPreferences storage;
     private boolean canContinue;
@@ -71,6 +75,7 @@ public final class MainActivity extends Activity {
         if (canContinue) {
             progress = 0;
             skin = SnakeSkin.fromId(storage.getString(SAVED_SKIN, null));
+            map = ArenaMap.fromId(storage.getString(SAVED_MAP, null));
         }
 
         FrameLayout root = new FrameLayout(this);
@@ -202,19 +207,43 @@ public final class MainActivity extends Activity {
 
     private void saveGame() {
         canContinue = true;
-        storage.edit().putString(SAVED_GAME, game.snapshot()).putString(SAVED_SKIN, skin.id).apply();
+        storage.edit().putString(SAVED_GAME, game.snapshot())
+                .putString(SAVED_SKIN, skin.id).putString(SAVED_MAP, map.id).apply();
     }
 
     private void endGame(State next) {
         canContinue = false;
-        storage.edit().remove(SAVED_GAME).remove(SAVED_SKIN).apply();
+        storage.edit().remove(SAVED_GAME).remove(SAVED_SKIN).remove(SAVED_MAP).apply();
         changeState(next);
     }
 
     private void showSkinPicker() {
         SnakeSkin[] skins = SnakeSkin.values();
-        ArrayAdapter<SnakeSkin> choices = new ArrayAdapter<SnakeSkin>(
-                this, android.R.layout.simple_list_item_1, skins) {
+        showPicker("Escolha sua cobra", skins, (dialog, position) -> {
+            if (skins[position].unlocked(best)) showMapPicker(skins[position]);
+        }, null);
+    }
+
+    private void showMapPicker(SnakeSkin chosenSkin) {
+        ArenaMap[] maps = ArenaMap.values();
+        showPicker("Escolha o mapa", maps, (dialog, position) -> {
+            ArenaMap chosenMap = maps[position];
+            if (!chosenMap.unlocked(best)) return;
+            skin = chosenSkin;
+            map = chosenMap;
+            game.reset();
+            progress = 0;
+            updateScore();
+            saveGame();
+            resumeGame();
+        }, (dialog, button) -> showSkinPicker());
+    }
+
+    private void showPicker(String title, GameOption[] options,
+                            DialogInterface.OnClickListener select,
+                            DialogInterface.OnClickListener back) {
+        ArrayAdapter<GameOption> choices = new ArrayAdapter<GameOption>(
+                this, android.R.layout.simple_list_item_1, options) {
             @Override
             public boolean areAllItemsEnabled() {
                 return false;
@@ -222,34 +251,24 @@ public final class MainActivity extends Activity {
 
             @Override
             public boolean isEnabled(int position) {
-                return skins[position].unlocked(best);
+                return options[position].unlocked(best);
             }
 
             @Override
             public View getView(int position, View recycled, ViewGroup parent) {
                 TextView row = (TextView) super.getView(position, recycled, parent);
-                SnakeSkin choice = skins[position];
+                GameOption choice = options[position];
                 boolean unlocked = isEnabled(position);
-                String detail = choice.record == 0 ? "" : unlocked ? "  ·  Liberada"
-                        : "  ·  Recorde de " + choice.record + " pontos";
-                row.setText(choice.title + detail);
-                row.setTextColor(unlocked ? choice.head : MUTED);
+                String detail = unlocked ? "" : "  ·  Recorde de " + choice.requiredRecord() + " pontos";
+                row.setText(choice.title() + detail);
+                row.setTextColor(unlocked ? choice.menuColor() : MUTED);
                 return row;
             }
         };
         new AlertDialog.Builder(this)
-                .setTitle("Escolha sua cobra")
-                .setAdapter(choices, (dialog, position) -> {
-                    SnakeSkin choice = skins[position];
-                    if (!choice.unlocked(best)) return;
-                    skin = choice;
-                    game.reset();
-                    progress = 0;
-                    updateScore();
-                    saveGame();
-                    resumeGame();
-                })
-                .setNegativeButton("Voltar", null)
+                .setTitle(title)
+                .setAdapter(choices, select)
+                .setNegativeButton("Voltar", back)
                 .show();
     }
 
@@ -332,6 +351,8 @@ public final class MainActivity extends Activity {
     private final class Board extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path flame = new Path();
+        private final Picture arenaPicture = new Picture();
+        private ArenaMap recordedMap;
         private int finger = -1;
         private float anchorX, anchorY;
         private final float threshold = dp(15);
@@ -400,7 +421,12 @@ public final class MainActivity extends Activity {
 
             canvas.save();
             canvas.scale(getWidth() / 20f, getHeight() / 20f);
-            drawArena(canvas);
+            if (recordedMap != map) {
+                drawArena(arenaPicture.beginRecording(20, 20));
+                arenaPicture.endRecording();
+                recordedMap = map;
+            }
+            canvas.drawPicture(arenaPicture);
             if (game.food >= 0) drawFruit(canvas, now);
             float pulse = state == State.PLAYING
                     ? .5f + .5f * (float) Math.sin((now % 850_000_000L) * Math.PI / 425_000_000d)
@@ -439,19 +465,69 @@ public final class MainActivity extends Activity {
         private void drawArena(Canvas canvas) {
             box(canvas, .06f, .28f, 19.94f, 19.96f, 1.05f, 0xff070d0e);
             box(canvas, .08f, .08f, 19.92f, 19.6f, 1.02f, 0xff385950);
-            box(canvas, .16f, .16f, 19.84f, 19.52f, .96f, 0xff223a33);
+            box(canvas, .16f, .16f, 19.84f, 19.52f, .96f, map.frame);
             box(canvas, .38f, .38f, 19.62f, 19.22f, .78f, 0xff0d1c1b);
-            box(canvas, .76f, .55f, 19.24f, 18.97f, .42f, 0xff162b26);
-            box(canvas, 1, .75f, 19, 18.75f, .12f, 0xff132520);
+            box(canvas, .76f, .55f, 19.24f, 18.97f, .42f, map.frame);
+            box(canvas, 1, .75f, 19, 18.75f, .12f, map.floor);
             paint.setStrokeWidth(.023f);
             for (int i = 0; i <= SnakeGame.SIZE; i++) {
-                paint.setColor(i % 3 == 0 ? 0xff28443a : 0xff1d352e);
+                paint.setColor((i % 3 == 0 ? 0x30000000 : 0x16000000)
+                        | (map.accent & 0x00ffffff));
                 canvas.drawLine(1 + i, .75f, 1 + i, 18.75f, paint);
                 canvas.drawLine(1, i + .75f, 19, i + .75f, paint);
             }
             for (int side = 0; side < 2; side++) {
                 float left = side == 0 ? 1f : 17.8f;
-                box(canvas, left, 19.14f, left + 1.2f, 19.23f, .05f, 0xff78a991);
+                box(canvas, left, 19.14f, left + 1.2f, 19.23f, .05f, map.accent);
+            }
+            if (map != ArenaMap.CLASSIC) drawMapDetails(canvas);
+        }
+
+        private void drawMapDetails(Canvas canvas) {
+            int color = 0x39000000 | (map.accent & 0x00ffffff);
+            for (int i = 0; i < 9; i++) {
+                float x = 3.15f + (i % 3) * 6.1f;
+                float y = 2.9f + (i / 3) * 6.2f + (i % 2) * .6f;
+                paint.setColor(color);
+                paint.setStrokeWidth(.047f);
+                switch (map) {
+                    case VOLCANO:
+                        canvas.drawLine(x - .75f, y + .45f, x - .18f, y + .13f, paint);
+                        canvas.drawLine(x - .18f, y + .13f, x + .19f, y + .24f, paint);
+                        canvas.drawLine(x + .19f, y + .24f, x + .62f, y - .4f, paint);
+                        canvas.drawLine(x + .19f, y + .24f, x + .54f, y + .4f, paint);
+                        break;
+                    case GLACIER:
+                        for (int axis = 0; axis < 3; axis++) {
+                            canvas.save();
+                            canvas.rotate(axis * 60f, x, y);
+                            canvas.drawLine(x - .42f, y, x + .42f, y, paint);
+                            canvas.restore();
+                        }
+                        canvas.drawCircle(x + .58f, y + .35f, .047f, paint);
+                        break;
+                    case GARDEN:
+                        canvas.drawLine(x - .22f, y + .42f, x + .25f, y - .38f, paint);
+                        canvas.drawOval(x - .33f, y - .14f, x - .05f, y + .08f, paint);
+                        canvas.drawOval(x + .02f, y - .23f, x + .35f, y - .02f, paint);
+                        canvas.drawCircle(x + .25f, y - .38f, .085f, paint);
+                        break;
+                    case CIRCUIT:
+                        canvas.drawLine(x - .9f, y + .25f, x, y + .25f, paint);
+                        canvas.drawLine(x, y + .25f, x + .31f, y - .12f, paint);
+                        canvas.drawLine(x + .31f, y - .12f, x + .87f, y - .12f, paint);
+                        canvas.drawCircle(x - .9f, y + .25f, .09f, paint);
+                        canvas.drawCircle(x + .87f, y - .12f, .09f, paint);
+                        break;
+                    case COSMOS:
+                        sparkle(canvas, x, y, .15f + (i % 3) * .08f, color);
+                        canvas.drawCircle(x - .51f, y + .24f, .052f, paint);
+                        canvas.drawCircle(x + .78f, y - .41f, .068f, paint);
+                        canvas.drawCircle(x + .48f, y + .64f, .035f, paint);
+                        break;
+                    case CLASSIC:
+                        break;
+                }
             }
         }
 
