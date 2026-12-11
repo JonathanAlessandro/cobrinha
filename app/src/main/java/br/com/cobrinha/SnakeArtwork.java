@@ -26,11 +26,17 @@ final class SnakeArtwork {
     }
 
     void draw(Canvas canvas, SnakeSkin skin, int length, float pulse) {
+        draw(canvas, skin, length, pulse, .42f);
+    }
+
+    void draw(Canvas canvas, SnakeSkin skin, int length, float pulse, float phase) {
+        updateNormals(length);
+        drawAtmosphere(canvas, skin, length, phase);
         drawBody(canvas, skin, length, pulse);
         for (int i = length - 2; i > 0; i--) {
             decorate(canvas, skin, i, i % 2 == 0 ? pulse : 1f - pulse);
         }
-        drawHead(canvas, skin, pulse);
+        drawHead(canvas, skin);
     }
 
     private static float radius(int index, int length, float size) {
@@ -39,7 +45,7 @@ final class SnakeArtwork {
         return index == 0 ? size * .85f : size;
     }
 
-    private void drawBody(Canvas canvas, SnakeSkin skin, int length, float pulse) {
+    private void updateNormals(int length) {
         for (int i = 0; i < length; i++) {
             int ahead = Math.max(0, i - 1);
             int behind = Math.min(length - 1, i + 1);
@@ -48,6 +54,136 @@ final class SnakeArtwork {
             nx[i] = norm > .001f ? -dy / norm : 0;
             ny[i] = norm > .001f ? dx / norm : 1;
         }
+    }
+
+    private void drawAtmosphere(Canvas canvas, SnakeSkin skin, int length, float phase) {
+        // Distribute emitters over the entire body while bounding the number drawn per frame.
+        int spacing = 1 + length / 22;
+        for (int i = 0; i < length; i += spacing) {
+            float age = (phase + i * .381966f) % 1f;
+            float envelope = 4f * age * (1f - age);
+            float side = (i / spacing) % 2 == 0 ? 1f : -1f;
+            float drift = .49f + age * .64f;
+            float cx = x[i] + nx[i] * side * drift - ny[i] * age * .30f;
+            float cy = y[i] + ny[i] * side * drift + nx[i] * age * .30f;
+            switch (skin) {
+                case CLASSIC:
+                    if ((i / spacing) % 3 == 0) {
+                        glint(canvas, cx, cy, .08f + .08f * age, fade(0xffc8f285, .66f * envelope));
+                    }
+                    break;
+                case FIRE:
+                    fireTrail(canvas, i, side, age, envelope);
+                    glowDot(canvas, cx, cy, .105f + .11f * (1f - age), 0xffff9a36, envelope);
+                    dot(canvas, cx + ny[i] * .18f, cy - nx[i] * .18f, .055f,
+                            fade(0xffffe49a, envelope));
+                    break;
+                case ICE:
+                    diamond(canvas, cx, cy, .18f + .20f * (1f - age), fade(0xff7cdcff, envelope));
+                    diamond(canvas, cx - .025f, cy - .04f, .10f, fade(0xffeefcff, envelope));
+                    glint(canvas, x[i] - nx[i] * side * .60f, y[i] - ny[i] * side * .60f,
+                            .16f + age * .14f, fade(0xffe9ffff, envelope));
+                    dot(canvas, cx + .18f, cy - .15f, .049f, fade(0xffb2eaff, envelope));
+                    break;
+                case DOTS:
+                    floatingBubble(canvas, cx, cy, .12f + age * .21f, 0xffff90d2, envelope);
+                    floatingBubble(canvas, x[i] - nx[i] * side * (.59f + age * .26f),
+                            y[i] - ny[i] * side * (.59f + age * .26f), .11f + age * .10f,
+                            0xffae9bff, envelope);
+                    if (age > .66f) {
+                        glint(canvas, cx, cy, .15f + age * .19f, fade(0xffffd6f4, envelope));
+                    }
+                    break;
+                case NEON:
+                    electricArc(canvas, i, side, age, envelope);
+                    glowDot(canvas, cx, cy, .12f, 0xff31e3e9, envelope);
+                    glint(canvas, cx, cy, .14f + age * .14f, fade(0xffc1fff8, envelope));
+                    break;
+                case RAINBOW:
+                    confetti(canvas, skin, i, side, phase, age, envelope, cx, cy);
+                    break;
+            }
+        }
+    }
+
+    private void fireTrail(Canvas canvas, int index, float side, float age, float alpha) {
+        canvas.save();
+        canvas.translate(x[index], y[index]);
+        canvas.rotate((float) Math.toDegrees(Math.atan2(-nx[index], ny[index])));
+        float height = side * (.65f + age * .43f);
+        emblem.rewind();
+        emblem.moveTo(-.39f, side * .27f);
+        emblem.quadTo(-.35f, height * .72f, -.38f - age * .15f, height);
+        emblem.quadTo(.11f, height * .85f, .27f, side * .30f);
+        emblem.close();
+        paint.setColor(fade(0xfff45132, alpha * .86f));
+        canvas.drawPath(emblem, paint);
+        emblem.rewind();
+        emblem.moveTo(-.27f, side * .28f);
+        emblem.quadTo(-.23f, height * .63f, -.34f, height * .77f);
+        emblem.quadTo(-.045f, height * .72f, .13f, side * .32f);
+        emblem.close();
+        paint.setColor(fade(0xffffd273, alpha));
+        canvas.drawPath(emblem, paint);
+        canvas.restore();
+    }
+
+    private void floatingBubble(Canvas canvas, float x, float y, float radius, int color, float alpha) {
+        dot(canvas, x, y, radius, fade(color, alpha * .22f));
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(.047f);
+        paint.setColor(fade(color, alpha));
+        canvas.drawCircle(x, y, radius, paint);
+        paint.setStyle(Paint.Style.FILL);
+        dot(canvas, x - radius * .31f, y - radius * .43f, radius * .25f, fade(0xfffff1fb, alpha));
+    }
+
+    private void electricArc(Canvas canvas, int index, float side, float age, float alpha) {
+        canvas.save();
+        canvas.translate(x[index], y[index]);
+        canvas.rotate((float) Math.toDegrees(Math.atan2(-nx[index], ny[index])));
+        emblem.rewind();
+        emblem.moveTo(-.37f, side * .32f);
+        emblem.lineTo(-.18f, side * (.77f + .23f * age));
+        emblem.lineTo(.035f, side * (.55f + .09f * age));
+        emblem.lineTo(.34f, side * .86f);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(.20f);
+        paint.setColor(fade(0xff20ddeb, alpha * .40f));
+        canvas.drawPath(emblem, paint);
+        paint.setStrokeWidth(.071f);
+        paint.setColor(fade(0xffbffffb, alpha));
+        canvas.drawPath(emblem, paint);
+        paint.setStyle(Paint.Style.FILL);
+        canvas.restore();
+    }
+
+    private void confetti(Canvas canvas, SnakeSkin skin, int index, float side, float phase, float age,
+                          float alpha, float cx, float cy) {
+        int color = skin.surface(index + 2);
+        glowDot(canvas, cx, cy, .16f + age * .08f, color, alpha);
+        glint(canvas, cx, cy, .15f + age * .18f, fade(0xfffffaf0, alpha));
+        float orbit = .63f + .20f * (float) Math.sin((phase + index * .17f) * 2 * Math.PI);
+        float ox = x[index] - nx[index] * side * orbit;
+        float oy = y[index] - ny[index] * side * orbit;
+        diamond(canvas, ox, oy, .17f + .08f * age, fade(skin.surface(index + 4), alpha));
+        dot(canvas, ox + ny[index] * .23f, oy - nx[index] * .23f, .075f,
+                fade(skin.surface(index + 5), alpha));
+        dot(canvas, ox - ny[index] * .24f, oy + nx[index] * .24f, .057f,
+                fade(skin.surface(index + 6), alpha));
+    }
+
+    private void glowDot(Canvas canvas, float x, float y, float radius, int color, float alpha) {
+        dot(canvas, x, y, radius * 1.8f, fade(color, alpha * .22f));
+        dot(canvas, x, y, radius * 1.25f, fade(color, alpha * .55f));
+        dot(canvas, x, y, radius * .63f, fade(color, alpha));
+    }
+
+    private static int fade(int color, float opacity) {
+        return ((int) (opacity * 255f) << 24) | (color & 0xffffff);
+    }
+
+    private void drawBody(Canvas canvas, SnakeSkin skin, int length, float pulse) {
         outline(length, .41f);
         canvas.save();
         canvas.translate(.07f, .16f);
@@ -57,8 +193,11 @@ final class SnakeArtwork {
 
         if (skin == SnakeSkin.NEON || skin == SnakeSkin.RAINBOW) {
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(.19f + .09f * pulse);
-            paint.setColor(((28 + (int) (42 * pulse)) << 24) | (skin.head & 0xffffff));
+            paint.setStrokeWidth(.42f + .16f * pulse);
+            paint.setColor(fade(skin.head, .12f + .09f * pulse));
+            canvas.drawPath(outline, paint);
+            paint.setStrokeWidth(.21f + .08f * pulse);
+            paint.setColor(fade(skin.head, .24f + .14f * pulse));
             canvas.drawPath(outline, paint);
             paint.setStyle(Paint.Style.FILL);
         }
@@ -221,20 +360,11 @@ final class SnakeArtwork {
         canvas.drawLine(cx, cy - radius, cx, cy + radius, paint);
     }
 
-    private void drawHead(Canvas canvas, SnakeSkin skin, float pulse) {
+    private void drawHead(Canvas canvas, SnakeSkin skin) {
         float angle = (float) Math.toDegrees(Math.atan2(y[0] - y[1], x[0] - x[1]));
         canvas.save();
         canvas.translate(x[0], y[0]);
         canvas.rotate(angle);
-
-        if (pulse > .94f) {
-            float tip = .56f + (pulse - .94f) * 2.6f;
-            paint.setColor(0xffef8894);
-            paint.setStrokeWidth(.039f);
-            canvas.drawLine(.38f, 0, tip, 0, paint);
-            canvas.drawLine(tip, 0, tip + .075f, -.055f, paint);
-            canvas.drawLine(tip, 0, tip + .075f, .055f, paint);
-        }
 
         emblem.rewind();
         emblem.moveTo(-.50f, -.24f);

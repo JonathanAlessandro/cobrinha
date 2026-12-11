@@ -566,7 +566,8 @@ public final class MainActivity extends Activity {
                         + (to / SnakeGame.SIZE - from / SnakeGame.SIZE) * progress;
                 artwork.place(i, x, y);
             }
-            artwork.draw(canvas, skin, game.length, pulse);
+            float phase = state == State.PLAYING ? (now % 1_150_000_000L) / 1_150_000_000f : .42f;
+            artwork.draw(canvas, skin, game.length, pulse, phase);
             canvas.restore();
 
         }
