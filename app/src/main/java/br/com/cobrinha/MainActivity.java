@@ -1,7 +1,7 @@
 package br.com.cobrinha;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
@@ -24,13 +24,13 @@ import android.view.KeyEvent;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.Button;
-import android.widget.ArrayAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.Locale;
 
@@ -61,6 +61,8 @@ public final class MainActivity extends Activity {
     private LinearLayout content, header;
     private FrameLayout arena;
     private Board board;
+    private Dialog activePicker;
+    private boolean landscape;
 
     @Override
     public void onCreate(Bundle saved) {
@@ -100,7 +102,7 @@ public final class MainActivity extends Activity {
         header.addView(pauseButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         content.addView(header, row(0, 6));
 
-        arena = new Square(this);
+        arena = new ArenaFrame(this);
         board = new Board(this);
         arena.addView(board, new FrameLayout.LayoutParams(-1, -1));
         card = column();
@@ -137,11 +139,12 @@ public final class MainActivity extends Activity {
     public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
         arrange(configuration);
+        if (activePicker != null) resizePicker(activePicker);
         enterFullscreen();
     }
 
     private void arrange(Configuration configuration) {
-        boolean landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE;
+        landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE;
         content.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams group = (FrameLayout.LayoutParams) content.getLayoutParams();
@@ -161,6 +164,8 @@ public final class MainActivity extends Activity {
             header.getChildAt(i).setLayoutParams(stat);
         }
         pauseButton.setLayoutParams(new LinearLayout.LayoutParams(landscape ? -1 : dp(48), dp(48)));
+        arena.requestLayout();
+        board.invalidate();
     }
 
     @Override
@@ -233,6 +238,7 @@ public final class MainActivity extends Activity {
             skin = chosenSkin;
             map = chosenMap;
             game.reset(map);
+            arena.requestLayout();
             progress = 0;
             updateScore();
             saveGame();
@@ -243,34 +249,132 @@ public final class MainActivity extends Activity {
     private void showPicker(String title, GameOption[] options,
                             DialogInterface.OnClickListener select,
                             DialogInterface.OnClickListener back) {
-        ArrayAdapter<GameOption> choices = new ArrayAdapter<GameOption>(
-                this, android.R.layout.simple_list_item_1, options) {
-            @Override
-            public boolean areAllItemsEnabled() {
-                return false;
-            }
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = column();
+        panel.setPadding(dp(14), dp(14), dp(14), dp(12));
+        panel.setBackground(shape(0xff162522, dp(20), 0xff36554a));
+        panel.addView(label(title, 24, WHITE, true), row(0, 10));
 
+        ScrollView scroll = new ScrollView(this) {
             @Override
-            public boolean isEnabled(int position) {
-                return options[position].unlocked(best);
-            }
-
-            @Override
-            public View getView(int position, View recycled, ViewGroup parent) {
-                TextView row = (TextView) super.getView(position, recycled, parent);
-                GameOption choice = options[position];
-                boolean unlocked = isEnabled(position);
-                String detail = unlocked ? "" : "  ·  Recorde de " + choice.requiredRecord() + " pontos";
-                row.setText(choice.title() + detail);
-                row.setTextColor(unlocked ? choice.menuColor() : MUTED);
-                return row;
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                int limit = dp(Math.max(72, getResources().getConfiguration().screenHeightDp - 152));
+                if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
+                    limit = Math.min(limit, MeasureSpec.getSize(heightSpec));
+                }
+                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
             }
         };
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setAdapter(choices, select)
-                .setNegativeButton("Voltar", back)
-                .show();
+        LinearLayout list = column();
+        scroll.addView(list);
+        panel.addView(scroll, row(0, 6));
+        for (int i = 0; i < options.length; i++) {
+            GameOption option = options[i];
+            boolean unlocked = option.unlocked(best);
+            LinearLayout tile = new LinearLayout(this);
+            tile.setGravity(Gravity.CENTER_VERTICAL);
+            tile.setMinimumHeight(dp(52));
+            tile.setPadding(dp(8), dp(5), dp(10), dp(5));
+            GradientDrawable tileShape = shape(0xff1b2d29, dp(12), 0xff304941);
+            tile.setBackground(unlocked
+                    ? new RippleDrawable(ColorStateList.valueOf(0x34789271), tileShape, null)
+                    : tileShape);
+            OptionPreview preview = new OptionPreview(option);
+            preview.setAlpha(unlocked ? 1f : .55f);
+            tile.addView(preview, new LinearLayout.LayoutParams(dp(56), dp(40)));
+            LinearLayout names = column();
+            names.setPadding(dp(8), 0, dp(6), 0);
+            names.addView(label(option.title(), 15, unlocked ? WHITE : MUTED, true));
+            if (!unlocked) {
+                names.addView(label("Recorde de " + option.requiredRecord() + " pontos", 12, MUTED, false));
+            }
+            tile.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+            if (unlocked) {
+                tile.addView(label("›", 23, option.menuColor(), true));
+                int position = i;
+                tile.setOnClickListener(view -> {
+                    dialog.dismiss();
+                    select.onClick(dialog, position);
+                });
+                tile.setFocusable(true);
+            }
+            list.addView(tile, row(0, 5));
+        }
+        Button backButton = button("Voltar", false);
+        backButton.setOnClickListener(view -> {
+            dialog.dismiss();
+            if (back != null) back.onClick(dialog, DialogInterface.BUTTON_NEGATIVE);
+        });
+        panel.addView(backButton, new LinearLayout.LayoutParams(-1, dp(48)));
+        if (back != null) {
+            dialog.setOnCancelListener(which -> back.onClick(which, DialogInterface.BUTTON_NEGATIVE));
+        }
+        dialog.setOnDismissListener(which -> {
+            if (activePicker == dialog) activePicker = null;
+        });
+        dialog.setContentView(panel);
+        Window window = dialog.getWindow();
+        if (window != null) window.setBackgroundDrawableResource(android.R.color.transparent);
+        activePicker = dialog;
+        dialog.show();
+        resizePicker(dialog);
+    }
+
+    private void resizePicker(Dialog dialog) {
+        Window window = dialog.getWindow();
+        if (window == null) return;
+        int width = Math.min(420, getResources().getConfiguration().screenWidthDp - 24);
+        window.setLayout(dp(Math.max(1, width)), -2);
+    }
+
+    private final class OptionPreview extends View {
+        private final GameOption option;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        OptionPreview(GameOption option) {
+            super(MainActivity.this);
+            this.option = option;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            canvas.save();
+            canvas.scale(getWidth() / 56f, getHeight() / 40f);
+            if (option instanceof ArenaMap) {
+                ArenaMap preview = (ArenaMap) option;
+                paint.setColor(preview.frame);
+                canvas.drawRoundRect(0, 0, 56, 40, 7, 7, paint);
+                paint.setColor(preview.floor);
+                canvas.drawRoundRect(3, 3, 53, 37, 4, 4, paint);
+                paint.setColor(preview.accent);
+                for (int cell = 0; cell < SnakeGame.CAPACITY; cell++) {
+                    if (!preview.blocked(cell, SnakeGame.ROWS)) continue;
+                    float x = 17 + cell % SnakeGame.SIZE * 1.2f;
+                    float y = 3 + cell / SnakeGame.SIZE * 1.2f;
+                    canvas.drawRect(x, y, x + 1.15f, y + 1.15f, paint);
+                }
+                paint.setColor(LIME);
+                canvas.drawRoundRect(24, 20, 31, 22, 1, 1, paint);
+            } else {
+                SnakeSkin preview = (SnakeSkin) option;
+                paint.setColor(0xff0e1a19);
+                canvas.drawRoundRect(0, 0, 56, 40, 7, 7, paint);
+                for (int i = 4; i >= 0; i--) {
+                    float x = 41 - i * 8;
+                    float y = i < 2 ? 12 : 22;
+                    paint.setColor(preview.side);
+                    canvas.drawRoundRect(x, y + 2, x + 10, y + 12, 2.5f, 2.5f, paint);
+                    paint.setColor(preview.surface(i));
+                    canvas.drawRoundRect(x, y, x + 10, y + 10, 2.5f, 2.5f, paint);
+                }
+                paint.setColor(0xff18302a);
+                canvas.drawCircle(48, 15, 1, paint);
+                canvas.drawCircle(48, 19, 1, paint);
+            }
+            canvas.restore();
+        }
     }
 
     private void resumeGame() {
@@ -324,28 +428,38 @@ public final class MainActivity extends Activity {
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (state == State.PLAYING) {
             switch (keyCode) {
-                case KeyEvent.KEYCODE_DPAD_RIGHT: game.turn(SnakeGame.RIGHT); return true;
-                case KeyEvent.KEYCODE_DPAD_DOWN: game.turn(SnakeGame.DOWN); return true;
-                case KeyEvent.KEYCODE_DPAD_LEFT: game.turn(SnakeGame.LEFT); return true;
-                case KeyEvent.KEYCODE_DPAD_UP: game.turn(SnakeGame.UP); return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: turnOnScreen(SnakeGame.RIGHT); return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN: turnOnScreen(SnakeGame.DOWN); return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT: turnOnScreen(SnakeGame.LEFT); return true;
+                case KeyEvent.KEYCODE_DPAD_UP: turnOnScreen(SnakeGame.UP); return true;
                 default: break;
             }
         }
         return super.onKeyDown(keyCode, event);
     }
 
-    private final class Square extends FrameLayout {
-        Square(Context context) { super(context); }
+    private void turnOnScreen(int direction) {
+        game.turn(landscape ? (direction + 3) % 4 : direction);
+    }
+
+    private final class ArenaFrame extends FrameLayout {
+        ArenaFrame(Context context) { super(context); }
         @Override
         protected void onMeasure(int widthSpec, int heightSpec) {
-            int side = MeasureSpec.getSize(widthSpec);
+            int columns = SnakeGame.SIZE + 2;
+            int rows = game.rows() + 2;
+            int widthUnits = landscape ? rows : columns;
+            int heightUnits = landscape ? columns : rows;
+            float scale = MeasureSpec.getSize(widthSpec) / (float) widthUnits;
             if (MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED) {
-                side = Math.min(side, MeasureSpec.getSize(heightSpec));
+                scale = Math.min(scale, MeasureSpec.getSize(heightSpec) / (float) heightUnits);
             }
-            int exact = MeasureSpec.makeMeasureSpec(side, MeasureSpec.EXACTLY);
-            int panelWidth = Math.min(dp(230), Math.max(0, side - dp(12)));
+            int width = Math.round(widthUnits * scale);
+            int height = Math.round(heightUnits * scale);
+            int panelWidth = Math.min(dp(230), Math.max(0, width - dp(12)));
             if (card.getLayoutParams().width != panelWidth) card.getLayoutParams().width = panelWidth;
-            super.onMeasure(exact, exact);
+            super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
         }
     }
 
@@ -356,6 +470,7 @@ public final class MainActivity extends Activity {
         private final Picture arenaPicture = new Picture();
         private ArenaMap recordedMap;
         private ArenaMap recordedTerrain;
+        private int recordedRows;
         private int finger = -1;
         private float anchorX, anchorY;
         private final float threshold = dp(15);
@@ -398,9 +513,9 @@ public final class MainActivity extends Activity {
                     float dy = y - anchorY;
                     if (Math.max(Math.abs(dx), Math.abs(dy)) >= threshold) {
                         if (Math.abs(dx) >= Math.abs(dy)) {
-                            game.turn(dx > 0 ? SnakeGame.RIGHT : SnakeGame.LEFT);
+                            turnOnScreen(dx > 0 ? SnakeGame.RIGHT : SnakeGame.LEFT);
                         } else {
-                            game.turn(dy > 0 ? SnakeGame.DOWN : SnakeGame.UP);
+                            turnOnScreen(dy > 0 ? SnakeGame.DOWN : SnakeGame.UP);
                         }
                         anchorX = x;
                         anchorY = y;
@@ -423,13 +538,21 @@ public final class MainActivity extends Activity {
             long now = SystemClock.elapsedRealtimeNanos();
 
             canvas.save();
-            canvas.scale(getWidth() / 20f, getHeight() / 20f);
+            int rows = game.rows();
+            if (landscape) {
+                canvas.translate(getWidth(), 0);
+                canvas.rotate(90f);
+                canvas.scale(getHeight() / 20f, getWidth() / (rows + 2f));
+            } else {
+                canvas.scale(getWidth() / 20f, getHeight() / (rows + 2f));
+            }
             ArenaMap terrain = game.terrain();
-            if (recordedMap != map || recordedTerrain != terrain) {
-                drawArena(arenaPicture.beginRecording(20, 20));
+            if (recordedMap != map || recordedTerrain != terrain || recordedRows != rows) {
+                drawArena(arenaPicture.beginRecording(20, rows + 2), rows);
                 arenaPicture.endRecording();
                 recordedMap = map;
                 recordedTerrain = terrain;
+                recordedRows = rows;
             }
             canvas.drawPicture(arenaPicture);
             if (game.food >= 0) drawFruit(canvas, now);
@@ -467,31 +590,35 @@ public final class MainActivity extends Activity {
             progress = Math.min(1f, (now - tick) / (float) interval);
         }
 
-        private void drawArena(Canvas canvas) {
-            box(canvas, .06f, .28f, 19.94f, 19.96f, 1.05f, 0xff070d0e);
-            box(canvas, .08f, .08f, 19.92f, 19.6f, 1.02f, 0xff385950);
-            box(canvas, .16f, .16f, 19.84f, 19.52f, .96f, map.frame);
-            box(canvas, .38f, .38f, 19.62f, 19.22f, .78f, 0xff0d1c1b);
-            box(canvas, .76f, .55f, 19.24f, 18.97f, .42f, map.frame);
-            box(canvas, 1, .75f, 19, 18.75f, .12f, map.floor);
+        private void drawArena(Canvas canvas, int rows) {
+            box(canvas, .06f, .28f, 19.94f, rows + 1.96f, 1.05f, 0xff070d0e);
+            box(canvas, .08f, .08f, 19.92f, rows + 1.6f, 1.02f, 0xff385950);
+            box(canvas, .16f, .16f, 19.84f, rows + 1.52f, .96f, map.frame);
+            box(canvas, .38f, .38f, 19.62f, rows + 1.22f, .78f, 0xff0d1c1b);
+            box(canvas, .76f, .55f, 19.24f, rows + .97f, .42f, map.frame);
+            box(canvas, 1, .75f, 19, rows + .75f, .12f, map.floor);
             paint.setStrokeWidth(.023f);
             for (int i = 0; i <= SnakeGame.SIZE; i++) {
                 paint.setColor((i % 3 == 0 ? 0x30000000 : 0x16000000)
                         | (map.accent & 0x00ffffff));
-                canvas.drawLine(1 + i, .75f, 1 + i, 18.75f, paint);
+                canvas.drawLine(1 + i, .75f, 1 + i, rows + .75f, paint);
+            }
+            for (int i = 0; i <= rows; i++) {
+                paint.setColor((i % 3 == 0 ? 0x30000000 : 0x16000000)
+                        | (map.accent & 0x00ffffff));
                 canvas.drawLine(1, i + .75f, 19, i + .75f, paint);
             }
             for (int side = 0; side < 2; side++) {
                 float left = side == 0 ? 1f : 17.8f;
-                box(canvas, left, 19.14f, left + 1.2f, 19.23f, .05f, map.accent);
+                box(canvas, left, rows + 1.14f, left + 1.2f, rows + 1.23f, .05f, map.accent);
             }
-            if (map != ArenaMap.CLASSIC) drawMapDetails(canvas);
-            if (game.terrain() != null) drawObstacles(canvas, game.terrain());
+            if (map != ArenaMap.CLASSIC) drawMapDetails(canvas, rows);
+            if (game.terrain() != null) drawObstacles(canvas, game.terrain(), rows);
         }
 
-        private void drawObstacles(Canvas canvas, ArenaMap terrain) {
-            for (int cell = 0; cell < SnakeGame.CAPACITY; cell++) {
-                if (!terrain.blocked(cell)) continue;
+        private void drawObstacles(Canvas canvas, ArenaMap terrain, int rows) {
+            for (int cell = 0; cell < SnakeGame.SIZE * rows; cell++) {
+                if (!terrain.blocked(cell, rows)) continue;
                 float x = 1.5f + cell % SnakeGame.SIZE;
                 float y = 1.25f + cell / SnakeGame.SIZE;
                 box(canvas, x - .49f, y - .36f, x + .49f, y + .5f, .13f, 0xff080e16);
@@ -544,9 +671,9 @@ public final class MainActivity extends Activity {
             }
         }
 
-        private void drawMapDetails(Canvas canvas) {
+        private void drawMapDetails(Canvas canvas, int rows) {
             int color = 0x39000000 | (map.accent & 0x00ffffff);
-            for (int i = 0; i < 9; i++) {
+            for (int i = 0; i < (rows == SnakeGame.ROWS ? 15 : 9); i++) {
                 float x = 3.15f + (i % 3) * 6.1f;
                 float y = 2.9f + (i / 3) * 6.2f + (i % 2) * .6f;
                 paint.setColor(color);

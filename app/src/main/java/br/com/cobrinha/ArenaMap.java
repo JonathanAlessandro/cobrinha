@@ -1,8 +1,7 @@
 package br.com.cobrinha;
 
 enum ArenaMap implements GameOption {
-    CLASSIC("classic", "Arena clássica", 0, 0xff132520, 0xff223a33, 0xff78a991,
-            4, 4, 1, 1, 13, 4, 1, 1, 4, 13, 1, 1, 13, 13, 1, 1),
+    CLASSIC("classic", "Arena clássica", 0, 0xff132520, 0xff223a33, 0xff78a991),
     VOLCANO("volcano", "Vulcão", 10, 0xff2b1919, 0xff613029, 0xffffa66c,
             3, 4, 3, 1, 12, 4, 3, 1, 4, 12, 1, 3, 13, 12, 1, 3),
     GLACIER("glacier", "Geleira", 15, 0xff14283b, 0xff304e69, 0xff95deff,
@@ -20,8 +19,9 @@ enum ArenaMap implements GameOption {
     final String id;
     final String name;
     final int record, floor, frame, accent;
-    final int openCells;
-    private final boolean[] obstacles = new boolean[SnakeGame.CAPACITY];
+    private final boolean[] square = new boolean[SnakeGame.SIZE * SnakeGame.SIZE];
+    private final boolean[] rectangle = new boolean[SnakeGame.CAPACITY];
+    private final int squareOpenCells, rectangleOpenCells;
 
     // Each rectangle is specified as column, row, width, height.
     ArenaMap(String id, String name, int record, int floor, int frame, int accent,
@@ -32,22 +32,45 @@ enum ArenaMap implements GameOption {
         this.floor = floor;
         this.frame = frame;
         this.accent = accent;
-        int free = SnakeGame.CAPACITY;
         for (int i = 0; i < rectangles.length; i += 4) {
-            for (int y = rectangles[i + 1]; y < rectangles[i + 1] + rectangles[i + 3]; y++) {
-                for (int x = rectangles[i]; x < rectangles[i] + rectangles[i + 2]; x++) {
-                    int cell = x + y * SnakeGame.SIZE;
-                    if (!obstacles[cell]) {
-                        obstacles[cell] = true;
-                        free--;
-                    }
-                }
-            }
+            int x = rectangles[i], y = rectangles[i + 1];
+            int width = rectangles[i + 2], height = rectangles[i + 3];
+            mark(square, x, y, width, height);
+            mark(rectangle, x, y + (y < 9 ? 2 : 8), width, height);
         }
-        openCells = free;
+        if (record >= 25) {
+            mark(rectangle, 3, 11, 5, 1);
+            mark(rectangle, 10, 17, 5, 1);
+        }
+        if (record >= 50) {
+            mark(rectangle, 9, 11, 8, 1);
+            mark(rectangle, 1, 17, 8, 1);
+        }
+        squareOpenCells = countFree(square);
+        rectangleOpenCells = countFree(rectangle);
     }
 
-    boolean blocked(int cell) { return obstacles[cell]; }
+    private static void mark(boolean[] grid, int x, int y, int width, int height) {
+        for (int row = y; row < y + height; row++) {
+            for (int column = x; column < x + width; column++) {
+                grid[column + row * SnakeGame.SIZE] = true;
+            }
+        }
+    }
+
+    private static int countFree(boolean[] grid) {
+        int free = 0;
+        for (boolean blocked : grid) if (!blocked) free++;
+        return free;
+    }
+
+    boolean blocked(int cell, int rows) {
+        return (rows == SnakeGame.ROWS ? rectangle : square)[cell];
+    }
+
+    int openCells(int rows) {
+        return rows == SnakeGame.ROWS ? rectangleOpenCells : squareOpenCells;
+    }
 
     @Override public String title() { return name; }
     @Override public int requiredRecord() { return record; }
