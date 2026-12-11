@@ -1,11 +1,11 @@
 package br.com.cobrinha;
 
 enum SnakeSkin implements GameOption {
-    CLASSIC("classic", "Clássica", 0, 0xffc7fa77, 0xff8ac458, 0xff426b37, 0xffe8ffb3),
-    FIRE("fire", "Fogo", 10, 0xffffcc57, 0xfff26738, 0xff993d2f, 0xffffe3a3),
-    ICE("ice", "Gelo", 15, 0xffc3faff, 0xff78ceef, 0xff356eaa, 0xfff0ffff),
-    DOTS("dots", "Bolinhas", 20, 0xffffc8eb, 0xffce8cef, 0xff6e459b, 0xff67318c),
-    NEON("neon", "Neon", 25, 0xff83ffe9, 0xff56dbc8, 0xff196d70, 0xff14323b),
+    CLASSIC("classic", "Clássica", 0, 0xffa9e76a, 0xff75b644, 0xff324e2c, 0xff233f2a),
+    FIRE("fire", "Fogo", 10, 0xffffb338, 0xffdb492c, 0xff6d232d, 0xffffdb64),
+    ICE("ice", "Gelo", 15, 0xffb6efff, 0xff498cdb, 0xff294281, 0xffe7fcff),
+    DOTS("dots", "Bolinhas", 20, 0xffffa3d8, 0xffcc69b7, 0xff643480, 0xff66357a),
+    NEON("neon", "Neon", 25, 0xff7effef, 0xff263c58, 0xff136478, 0xff94fff2),
     RAINBOW("rainbow", "Arco-íris", 50, 0xffff8098, 0xffff8098, 0xff704462, 0xffffefd8);
 
     private static final int[] RAINBOW_COLORS = {

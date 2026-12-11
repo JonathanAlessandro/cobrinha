@@ -48,7 +48,7 @@ final class SnakeArtwork {
             nx[i] = norm > .001f ? -dy / norm : 0;
             ny[i] = norm > .001f ? dx / norm : 1;
         }
-        outline(length, .37f);
+        outline(length, .41f);
         canvas.save();
         canvas.translate(.07f, .16f);
         paint.setColor(0x79050912);
@@ -65,7 +65,7 @@ final class SnakeArtwork {
         paint.setColor(skin.side);
         canvas.drawPath(outline, paint);
 
-        outline(length, .30f);
+        outline(length, .345f);
         canvas.save();
         canvas.translate(0, -.047f);
         paint.setColor(skin.body);
@@ -75,7 +75,9 @@ final class SnakeArtwork {
             canvas.clipPath(outline);
             for (int i = length - 1; i > 0; i--) {
                 paint.setColor(skin.surface(i));
-                canvas.drawCircle(x[i], y[i], .54f, paint);
+                paint.setStrokeWidth(.83f);
+                canvas.drawLine(x[i], y[i], (x[i] + x[i - 1]) * .5f,
+                        (y[i] + y[i - 1]) * .5f, paint);
             }
             canvas.restoreToCount(clip);
         }
@@ -88,7 +90,7 @@ final class SnakeArtwork {
                     (x[i - 1] + x[i]) * .5f, (y[i - 1] + y[i]) * .5f - .14f);
         }
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(.085f);
+        paint.setStrokeWidth(.055f);
         paint.setColor(0x56fffcee);
         canvas.drawPath(sheen, paint);
         paint.setStyle(Paint.Style.FILL);
@@ -125,49 +127,60 @@ final class SnakeArtwork {
         float py = cy + ny[index] * side * (.42f + .18f * pulse);
         switch (skin) {
             case CLASSIC:
-                diamond(canvas, cx, cy, .13f, 0x95609346);
-                dot(canvas, cx + nx[index] * .14f, cy + ny[index] * .14f, .042f, 0x87d5f49b);
+                canvas.save();
+                canvas.translate(cx, cy);
+                canvas.rotate((float) Math.toDegrees(Math.atan2(-nx[index], ny[index])));
+                emblem.rewind();
+                emblem.moveTo(-.39f, 0);
+                emblem.lineTo(0, -.28f);
+                emblem.lineTo(.39f, 0);
+                emblem.lineTo(0, .28f);
+                emblem.close();
+                paint.setColor(skin.accent);
+                canvas.drawPath(emblem, paint);
+                diamond(canvas, 0, 0, .13f, 0xffaad65e);
+                canvas.restore();
                 break;
             case FIRE:
                 canvas.save();
                 canvas.translate(cx, cy);
                 canvas.rotate((float) Math.toDegrees(Math.atan2(-nx[index], ny[index])));
                 emblem.rewind();
-                emblem.moveTo(-.32f, .04f);
-                emblem.quadTo(-.14f, -.19f, .16f + .09f * pulse, -.12f);
-                emblem.quadTo(.05f, -.03f, .20f, .04f);
-                emblem.quadTo(.03f, .17f, -.32f, .04f);
-                paint.setColor(0xffffd675);
+                emblem.moveTo(-.42f, 0);
+                emblem.quadTo(-.27f, -.25f, .26f + .09f * pulse, -.18f);
+                emblem.quadTo(.04f, -.06f, .31f, .025f);
+                emblem.quadTo(.12f, .29f, -.42f, 0);
+                paint.setColor(skin.accent);
                 canvas.drawPath(emblem, paint);
                 canvas.restore();
-                dot(canvas, px, py, .024f + .038f * pulse, 0xfffa8a4b);
+                dot(canvas, px, py, .045f + .065f * pulse, 0xffff9c47);
                 break;
             case ICE:
-                diamond(canvas, cx, cy, .15f, 0xffe1fcff);
-                diamond(canvas, cx - .04f, cy - .035f, .075f, 0xff79cce6);
-                glint(canvas, px, py, .07f + .055f * pulse, 0xffcbf4ff);
+                diamond(canvas, cx, cy, .29f, skin.accent);
+                diamond(canvas, cx - .066f, cy - .026f, .16f, 0xff79cce6);
+                glint(canvas, px, py, .09f + .07f * pulse, 0xffcbf4ff);
                 break;
             case DOTS:
-                dot(canvas, cx - .12f, cy + .055f, .11f, 0xff8348a9);
-                dot(canvas, cx + .12f, cy - .064f, .075f, 0xffffdbef);
-                dot(canvas, cx - .15f, cy + .025f, .024f, 0xffffd9f0);
-                bubble(canvas, px, py, .06f + .065f * pulse);
+                dot(canvas, cx - .15f, cy + .055f, .185f, skin.accent);
+                dot(canvas, cx + .15f, cy - .076f, .128f, 0xffffdbef);
+                dot(canvas, cx - .198f, cy + .014f, .051f, 0xffffd9f0);
+                bubble(canvas, px, py, .09f + .08f * pulse);
                 break;
             case NEON:
-                paint.setColor(0xff12303c);
-                paint.setStrokeWidth(.15f);
-                canvas.drawLine(cx - .19f * ny[index], cy + .19f * nx[index],
-                        cx + .19f * ny[index], cy - .19f * nx[index], paint);
-                paint.setColor(0xffaffff2);
-                paint.setStrokeWidth(.046f + .018f * pulse);
-                canvas.drawLine(cx - .14f * ny[index], cy + .14f * nx[index],
-                        cx + .14f * ny[index], cy - .14f * nx[index], paint);
-                glint(canvas, px, py, .105f + .065f * pulse, 0xff8cfff0);
+                paint.setColor(skin.accent);
+                paint.setStrokeWidth(.078f + .032f * pulse);
+                for (int rail = -1; rail <= 1; rail += 2) {
+                    float rx = cx + nx[index] * rail * .16f;
+                    float ry = cy + ny[index] * rail * .16f;
+                    canvas.drawLine(rx - .28f * ny[index], ry + .28f * nx[index],
+                            rx + .28f * ny[index], ry - .28f * nx[index], paint);
+                }
+                glint(canvas, px, py, .13f + .079f * pulse, 0xff8cfff0);
                 dot(canvas, cx - nx[index] * side * .47f, cy - ny[index] * side * .47f,
                         .025f + .03f * pulse, 0xff42dacc);
                 break;
             case RAINBOW:
-                glint(canvas, cx, cy, .105f + .065f * pulse, 0xfffff8ec);
+                glint(canvas, cx, cy, .14f + .09f * pulse, 0xfffff8ec);
                 glint(canvas, px, py, .11f + .08f * pulse, skin.surface(index + 2));
                 dot(canvas, cx - nx[index] * side * .47f, cy - ny[index] * side * .47f,
                         .038f + .03f * pulse, skin.surface(index + 4));
@@ -242,7 +255,7 @@ final class SnakeArtwork {
         canvas.drawPath(emblem, paint);
         canvas.restore();
 
-        diamond(canvas, -.115f, -.015f, .105f, 0x38fff9df);
+        drawHeadMark(canvas, skin);
         for (int side = -1; side <= 1; side += 2) {
             float eyeY = side * .223f;
             canvas.save();
@@ -259,5 +272,42 @@ final class SnakeArtwork {
             dot(canvas, .358f, side * .070f, .026f, skin.side);
         }
         canvas.restore();
+    }
+
+    private void drawHeadMark(Canvas canvas, SnakeSkin skin) {
+        switch (skin) {
+            case CLASSIC:
+                diamond(canvas, -.19f, 0, .18f, skin.accent);
+                diamond(canvas, -.19f, 0, .075f, 0xffc0ec74);
+                break;
+            case FIRE:
+                paint.setColor(0xffffe88c);
+                paint.setStrokeWidth(.075f);
+                canvas.drawLine(-.34f, -.14f, .23f, 0, paint);
+                canvas.drawLine(-.34f, .14f, .23f, 0, paint);
+                break;
+            case ICE:
+                diamond(canvas, -.16f, 0, .21f, 0xfff1fcff);
+                diamond(canvas, -.15f, 0, .10f, 0xff468bd2);
+                break;
+            case DOTS:
+                dot(canvas, -.19f, -.12f, .11f, skin.accent);
+                dot(canvas, -.19f, .12f, .11f, skin.accent);
+                break;
+            case NEON:
+                paint.setColor(0xff234052);
+                paint.setStrokeWidth(.093f);
+                canvas.drawLine(-.40f, 0, .32f, 0, paint);
+                dot(canvas, .11f, 0, .038f, skin.accent);
+                break;
+            case RAINBOW:
+                paint.setStrokeWidth(.081f);
+                for (int i = 1; i <= 4; i++) {
+                    paint.setColor(skin.surface(i));
+                    float stripe = -.39f + .13f * i;
+                    canvas.drawLine(stripe, -.13f, stripe + .09f, .13f, paint);
+                }
+                break;
+        }
     }
 }
