@@ -70,12 +70,13 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         storage = getSharedPreferences("game", MODE_PRIVATE);
         best = storage.getInt("best", 0);
-        game.reset();
-        canContinue = game.restore(storage.getString(SAVED_GAME, null));
+        game.reset(map);
+        ArenaMap savedMap = ArenaMap.fromId(storage.getString(SAVED_MAP, null));
+        canContinue = game.restore(storage.getString(SAVED_GAME, null), savedMap);
         if (canContinue) {
             progress = 0;
             skin = SnakeSkin.fromId(storage.getString(SAVED_SKIN, null));
-            map = ArenaMap.fromId(storage.getString(SAVED_MAP, null));
+            map = savedMap;
         }
 
         FrameLayout root = new FrameLayout(this);
@@ -231,7 +232,7 @@ public final class MainActivity extends Activity {
             if (!chosenMap.unlocked(best)) return;
             skin = chosenSkin;
             map = chosenMap;
-            game.reset();
+            game.reset(map);
             progress = 0;
             updateScore();
             saveGame();
@@ -351,8 +352,10 @@ public final class MainActivity extends Activity {
     private final class Board extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path flame = new Path();
+        private final Path crystal = new Path();
         private final Picture arenaPicture = new Picture();
         private ArenaMap recordedMap;
+        private ArenaMap recordedTerrain;
         private int finger = -1;
         private float anchorX, anchorY;
         private final float threshold = dp(15);
@@ -421,10 +424,12 @@ public final class MainActivity extends Activity {
 
             canvas.save();
             canvas.scale(getWidth() / 20f, getHeight() / 20f);
-            if (recordedMap != map) {
+            ArenaMap terrain = game.terrain();
+            if (recordedMap != map || recordedTerrain != terrain) {
                 drawArena(arenaPicture.beginRecording(20, 20));
                 arenaPicture.endRecording();
                 recordedMap = map;
+                recordedTerrain = terrain;
             }
             canvas.drawPicture(arenaPicture);
             if (game.food >= 0) drawFruit(canvas, now);
@@ -481,6 +486,62 @@ public final class MainActivity extends Activity {
                 box(canvas, left, 19.14f, left + 1.2f, 19.23f, .05f, map.accent);
             }
             if (map != ArenaMap.CLASSIC) drawMapDetails(canvas);
+            if (game.terrain() != null) drawObstacles(canvas, game.terrain());
+        }
+
+        private void drawObstacles(Canvas canvas, ArenaMap terrain) {
+            for (int cell = 0; cell < SnakeGame.CAPACITY; cell++) {
+                if (!terrain.blocked(cell)) continue;
+                float x = 1.5f + cell % SnakeGame.SIZE;
+                float y = 1.25f + cell / SnakeGame.SIZE;
+                box(canvas, x - .49f, y - .36f, x + .49f, y + .5f, .13f, 0xff080e16);
+                box(canvas, x - .46f, y - .49f, x + .46f, y + .36f, .14f, terrain.accent);
+                box(canvas, x - .39f, y - .42f, x + .39f, y + .27f, .10f, terrain.frame);
+                paint.setColor(terrain.accent);
+                paint.setStrokeWidth(.064f);
+                switch (terrain) {
+                    case CLASSIC:
+                        box(canvas, x - .22f, y - .24f, x + .22f, y + .04f, .065f, terrain.accent);
+                        box(canvas, x - .15f, y - .17f, x + .15f, y - .04f, .035f, terrain.frame);
+                        break;
+                    case VOLCANO:
+                        canvas.drawLine(x - .33f, y + .13f, x - .08f, y - .10f, paint);
+                        canvas.drawLine(x - .08f, y - .10f, x + .09f, y - .02f, paint);
+                        canvas.drawLine(x + .09f, y - .02f, x + .30f, y - .31f, paint);
+                        canvas.drawCircle(x - .19f, y - .25f, .05f, paint);
+                        break;
+                    case GLACIER:
+                        crystal.rewind();
+                        crystal.moveTo(x, y - .37f);
+                        crystal.lineTo(x + .30f, y - .08f);
+                        crystal.lineTo(x + .10f, y + .20f);
+                        crystal.lineTo(x - .27f, y + .05f);
+                        crystal.close();
+                        canvas.drawPath(crystal, paint);
+                        paint.setColor(0xffe8faff);
+                        canvas.drawLine(x, y - .37f, x + .10f, y + .20f, paint);
+                        break;
+                    case GARDEN:
+                        canvas.drawCircle(x - .16f, y - .08f, .20f, paint);
+                        canvas.drawCircle(x + .12f, y - .16f, .21f, paint);
+                        canvas.drawCircle(x + .13f, y + .07f, .15f, paint);
+                        paint.setColor(0xff527639);
+                        canvas.drawCircle(x + .06f, y - .14f, .086f, paint);
+                        break;
+                    case CIRCUIT:
+                        box(canvas, x - .33f, y - .23f, x + .33f, y + .08f, .065f, 0xff1a1431);
+                        canvas.drawLine(x - .28f, y - .04f, x + .28f, y - .04f, paint);
+                        canvas.drawCircle(x - .19f, y - .04f, .095f, paint);
+                        canvas.drawCircle(x + .19f, y - .04f, .095f, paint);
+                        break;
+                    case COSMOS:
+                        paint.setColor(0xff171628);
+                        canvas.drawCircle(x, y - .08f, .28f, paint);
+                        sparkle(canvas, x, y - .08f, .17f, terrain.accent);
+                        canvas.drawCircle(x + .28f, y - .26f, .05f, paint);
+                        break;
+                }
+            }
         }
 
         private void drawMapDetails(Canvas canvas) {

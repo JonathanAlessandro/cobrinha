@@ -13,9 +13,11 @@ final class SnakeGame {
     final int[] cells = new int[CAPACITY];
     final int[] previous = new int[CAPACITY];
     private int pending;
+    private ArenaMap terrain;
     int length, food, direction, score;
 
-    void reset() {
+    void reset(ArenaMap map) {
+        terrain = map;
         pending = score = 0;
         direction = RIGHT;
         length = 5;
@@ -26,28 +28,33 @@ final class SnakeGame {
     }
 
     String snapshot() {
-        StringBuilder data = new StringBuilder("1,").append(direction).append(',').append(food);
+        StringBuilder data = new StringBuilder(terrain == null ? "1," : "2,")
+                .append(direction).append(',').append(food);
         for (int i = 0; i < length; i++) data.append(',').append(cells[i]);
         return data.toString();
     }
 
-    boolean restore(String snapshot) {
+    boolean restore(String snapshot, ArenaMap map) {
         if (snapshot == null) return false;
         String[] values = snapshot.split(",", -1);
         int count = values.length - 3;
-        if (count < 5 || count >= CAPACITY || !values[0].equals("1")) return false;
+        if (count < 5 || (!values[0].equals("1") && !values[0].equals("2"))) return false;
+        ArenaMap savedTerrain = values[0].equals("2") ? map : null;
+        if (count >= capacity(savedTerrain)) return false;
         try {
             int savedDirection = Integer.parseInt(values[1]);
             int savedFood = Integer.parseInt(values[2]);
             if (savedDirection < RIGHT || savedDirection > UP
-                    || savedFood < 0 || savedFood >= CAPACITY) return false;
+                    || savedFood < 0 || savedFood >= CAPACITY
+                    || blocked(savedTerrain, savedFood)) return false;
 
             int[] savedCells = new int[count];
             boolean[] occupied = new boolean[CAPACITY];
             occupied[savedFood] = true;
             for (int i = 0; i < count; i++) {
                 int cell = Integer.parseInt(values[i + 3]);
-                if (cell < 0 || cell >= CAPACITY || occupied[cell]) return false;
+                if (cell < 0 || cell >= CAPACITY || occupied[cell]
+                        || blocked(savedTerrain, cell)) return false;
                 occupied[cell] = true;
                 savedCells[i] = cell;
             }
@@ -58,6 +65,7 @@ final class SnakeGame {
             direction = savedDirection;
             food = savedFood;
             pending = 0;
+            terrain = savedTerrain;
             return true;
         } catch (NumberFormatException invalidSave) {
             return false;
@@ -86,6 +94,7 @@ final class SnakeGame {
         if (x < 0 || x >= SIZE || y < 0 || y >= SIZE) return false;
 
         int next = x + y * SIZE;
+        if (blocked(terrain, next)) return false;
         boolean growing = next == food;
         int occupied = growing ? length : length - 1;
         for (int i = 0; i < occupied; i++) {
@@ -102,14 +111,15 @@ final class SnakeGame {
 
         if (growing) {
             score++;
-            food = length == CAPACITY ? -1 : findFreeCell();
+            food = length == capacity(terrain) ? -1 : findFreeCell();
         }
         return true;
     }
 
     private int findFreeCell() {
-        int freeIndex = random.nextInt(CAPACITY - length);
+        int freeIndex = random.nextInt(capacity(terrain) - length);
         for (int cell = 0; cell < CAPACITY; cell++) {
+            if (blocked(terrain, cell)) continue;
             boolean occupied = false;
             for (int i = 0; i < length; i++) {
                 if (cells[i] == cell) {
@@ -120,5 +130,15 @@ final class SnakeGame {
             if (!occupied && freeIndex-- == 0) return cell;
         }
         throw new IllegalStateException("Tabuleiro cheio");
+    }
+
+    ArenaMap terrain() { return terrain; }
+
+    private static boolean blocked(ArenaMap map, int cell) {
+        return map != null && map.blocked(cell);
+    }
+
+    private static int capacity(ArenaMap map) {
+        return map == null ? CAPACITY : map.openCells;
     }
 }
