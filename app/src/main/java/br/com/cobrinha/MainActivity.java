@@ -331,10 +331,16 @@ public final class MainActivity extends Activity {
     private final class OptionPreview extends View {
         private final GameOption option;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final SnakeArtwork artwork = new SnakeArtwork(5);
 
         OptionPreview(GameOption option) {
             super(MainActivity.this);
             this.option = option;
+            artwork.place(0, 4.38f, 1.18f);
+            artwork.place(1, 3.46f, 1.18f);
+            artwork.place(2, 2.74f, 1.77f);
+            artwork.place(3, 2.15f, 2.57f);
+            artwork.place(4, 1.27f, 2.57f);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
@@ -361,17 +367,9 @@ public final class MainActivity extends Activity {
                 SnakeSkin preview = (SnakeSkin) option;
                 paint.setColor(0xff0e1a19);
                 canvas.drawRoundRect(0, 0, 56, 40, 7, 7, paint);
-                for (int i = 4; i >= 0; i--) {
-                    float x = 41 - i * 8;
-                    float y = i < 2 ? 12 : 22;
-                    paint.setColor(preview.side);
-                    canvas.drawRoundRect(x, y + 2, x + 10, y + 12, 2.5f, 2.5f, paint);
-                    paint.setColor(preview.surface(i));
-                    canvas.drawRoundRect(x, y, x + 10, y + 10, 2.5f, 2.5f, paint);
-                }
-                paint.setColor(0xff18302a);
-                canvas.drawCircle(48, 15, 1, paint);
-                canvas.drawCircle(48, 19, 1, paint);
+                canvas.translate(0, 1);
+                canvas.scale(10.5f, 10.5f);
+                artwork.draw(canvas, preview, 5, .55f);
             }
             canvas.restore();
         }
@@ -465,7 +463,7 @@ public final class MainActivity extends Activity {
 
     private final class Board extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path flame = new Path();
+        private final SnakeArtwork artwork = new SnakeArtwork(SnakeGame.CAPACITY);
         private final Path crystal = new Path();
         private final Picture arenaPicture = new Picture();
         private ArenaMap recordedMap;
@@ -559,7 +557,16 @@ public final class MainActivity extends Activity {
             float pulse = state == State.PLAYING
                     ? .5f + .5f * (float) Math.sin((now % 850_000_000L) * Math.PI / 425_000_000d)
                     : .5f;
-            for (int i = game.length - 1; i >= 0; i--) drawSegment(canvas, i, pulse);
+            for (int i = 0; i < game.length; i++) {
+                int from = game.previous[i];
+                int to = game.cells[i];
+                float x = 1.5f + from % SnakeGame.SIZE
+                        + (to % SnakeGame.SIZE - from % SnakeGame.SIZE) * progress;
+                float y = 1.25f + from / SnakeGame.SIZE
+                        + (to / SnakeGame.SIZE - from / SnakeGame.SIZE) * progress;
+                artwork.place(i, x, y);
+            }
+            artwork.draw(canvas, skin, game.length, pulse);
             canvas.restore();
 
         }
@@ -734,93 +741,6 @@ public final class MainActivity extends Activity {
             box(canvas, x - .33f, center - .31f, x + .33f, center + .29f, .22f, 0xffff865b);
             box(canvas, x - .21f, center - .23f, x + .07f, center - .15f, .04f, 0xffffc280);
             box(canvas, x + .02f, center - .39f, x + .26f, center - .29f, .05f, LIME);
-        }
-
-        private void drawSegment(Canvas canvas, int index, float pulse) {
-            int from = game.previous[index];
-            int to = game.cells[index];
-            float x = 1.5f + from % SnakeGame.SIZE
-                    + (to % SnakeGame.SIZE - from % SnakeGame.SIZE) * progress;
-            float y = 1.25f + from / SnakeGame.SIZE
-                    + (to / SnakeGame.SIZE - from / SnakeGame.SIZE) * progress;
-            boolean head = index == 0;
-            float radius = head ? .46f : .43f - .11f * index / game.length;
-            int surface = skin.surface(index);
-
-            paint.setColor(0x6505100a);
-            canvas.drawOval(x - radius, y + .15f, x + radius + .13f, y + .49f, paint);
-            if (skin == SnakeSkin.NEON || skin == SnakeSkin.RAINBOW) {
-                float glow = radius + .14f + .08f * pulse;
-                int alpha = 28 + (int) (32 * pulse);
-                paint.setColor((alpha << 24) | (surface & 0x00ffffff));
-                canvas.drawCircle(x, y - .13f, glow, paint);
-            }
-            box(canvas, x - radius, y - radius + .04f, x + radius, y + radius + .04f,
-                    .17f, skin.side);
-            box(canvas, x - radius, y - radius - .13f, x + radius, y + radius - .13f,
-                    .17f, surface);
-            box(canvas, x - radius + .12f, y - radius - .04f,
-                    x + radius - .12f, y - radius + .02f, .03f, skin.accent);
-            if (!head) drawSkinDetail(canvas, index, x, y - .13f, radius, pulse, surface);
-            if (head) {
-                canvas.save();
-                canvas.translate(x, y - .11f);
-                canvas.rotate(game.direction * 90f);
-                paint.setColor(0xff1b3429);
-                canvas.drawCircle(.21f, -.16f, .070f, paint);
-                canvas.drawCircle(.21f, .16f, .070f, paint);
-                canvas.restore();
-            }
-        }
-
-        private void drawSkinDetail(Canvas canvas, int index, float x, float y, float radius,
-                                    float pulse, int surface) {
-            paint.setColor(skin.accent);
-            switch (skin) {
-                case FIRE:
-                    flame.rewind();
-                    flame.moveTo(x - .19f, y + .18f);
-                    flame.quadTo(x - .25f, y + .01f, x - .08f, y - .15f);
-                    flame.quadTo(x - .05f, y + .04f, x + .07f, y - .18f - .10f * pulse);
-                    flame.quadTo(x + .25f, y + .05f, x + .16f, y + .18f);
-                    flame.close();
-                    canvas.drawPath(flame, paint);
-                    break;
-                case ICE:
-                    sparkle(canvas, x, y, .17f, skin.accent);
-                    paint.setStrokeWidth(.035f);
-                    canvas.drawLine(x - .10f, y - .10f, x + .10f, y + .10f, paint);
-                    canvas.drawLine(x + .10f, y - .10f, x - .10f, y + .10f, paint);
-                    canvas.drawCircle(x + .22f, y - .16f, .025f + .025f * pulse, paint);
-                    break;
-                case DOTS:
-                    canvas.drawCircle(x - .16f, y + .06f, .067f, paint);
-                    canvas.drawCircle(x + .13f, y - .11f, .083f, paint);
-                    paint.setColor(0xffffe2f3);
-                    canvas.drawCircle(x + .11f, y - .13f, .028f, paint);
-                    canvas.drawCircle(x + .06f, y + .16f, .043f, paint);
-                    canvas.drawCircle(x - .22f, y - .13f - .08f * pulse,
-                            .020f + .023f * pulse, paint);
-                    break;
-                case NEON:
-                    box(canvas, x - radius + .07f, y - .11f, x + radius - .07f, y + .15f,
-                            .08f, skin.accent);
-                    box(canvas, x - .19f, y - .012f, x - .05f + .24f * pulse, y + .05f,
-                            .025f, surface);
-                    sparkle(canvas, x + .27f, y + .18f, .08f, 0xffdefefa);
-                    break;
-                case RAINBOW:
-                    box(canvas, x - .23f, y + .07f, x + .23f, y + .16f, .04f,
-                            skin.surface(index + 1));
-                    sparkle(canvas, x - .07f, y - .03f, .09f + .07f * pulse, skin.accent);
-                    sparkle(canvas, x + .29f, y - .20f, .06f + .06f * (1f - pulse),
-                            skin.surface(index + 2));
-                    paint.setColor(skin.accent);
-                    canvas.drawCircle(x + .2f, y + .19f, .025f + .02f * pulse, paint);
-                    break;
-                case CLASSIC:
-                    break;
-            }
         }
 
         private void sparkle(Canvas canvas, float x, float y, float radius, int color) {

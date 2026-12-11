@@ -1,0 +1,232 @@
+package br.com.cobrinha;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+
+final class SnakeArtwork {
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path outline = new Path();
+    private final Path sheen = new Path();
+    private final Path emblem = new Path();
+    private final float[] x, y, nx, ny;
+
+    SnakeArtwork(int capacity) {
+        x = new float[capacity];
+        y = new float[capacity];
+        nx = new float[capacity];
+        ny = new float[capacity];
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+    }
+
+    void place(int index, float centerX, float centerY) {
+        x[index] = centerX;
+        y[index] = centerY;
+    }
+
+    void draw(Canvas canvas, SnakeSkin skin, int length, float pulse) {
+        drawBody(canvas, skin, length, pulse);
+        for (int i = length - 2; i > 0; i--) {
+            decorate(canvas, skin, i, i % 2 == 0 ? pulse : 1f - pulse);
+        }
+        drawHead(canvas, skin);
+    }
+
+    private static float radius(int index, int length, float size) {
+        return size * (.32f + .68f * Math.min(1f, (length - 1 - index) / 3f));
+    }
+
+    private void drawBody(Canvas canvas, SnakeSkin skin, int length, float pulse) {
+        for (int i = 0; i < length; i++) {
+            int ahead = Math.max(0, i - 1);
+            int behind = Math.min(length - 1, i + 1);
+            float dx = x[ahead] - x[behind], dy = y[ahead] - y[behind];
+            float norm = (float) Math.sqrt(dx * dx + dy * dy);
+            nx[i] = norm > .001f ? -dy / norm : 0;
+            ny[i] = norm > .001f ? dx / norm : 1;
+        }
+        outline(length, .37f);
+        canvas.save();
+        canvas.translate(.07f, .16f);
+        paint.setColor(0x79050912);
+        canvas.drawPath(outline, paint);
+        canvas.restore();
+
+        if (skin == SnakeSkin.NEON || skin == SnakeSkin.RAINBOW) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(.19f + .09f * pulse);
+            paint.setColor(((28 + (int) (42 * pulse)) << 24) | (skin.head & 0xffffff));
+            canvas.drawPath(outline, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+        paint.setColor(skin.side);
+        canvas.drawPath(outline, paint);
+
+        outline(length, .30f);
+        canvas.save();
+        canvas.translate(0, -.047f);
+        paint.setColor(skin.body);
+        canvas.drawPath(outline, paint);
+        if (skin == SnakeSkin.RAINBOW) {
+            int clip = canvas.save();
+            canvas.clipPath(outline);
+            for (int i = length - 1; i > 0; i--) {
+                paint.setColor(skin.surface(i));
+                canvas.drawCircle(x[i], y[i], .54f, paint);
+            }
+            canvas.restoreToCount(clip);
+        }
+        canvas.restore();
+
+        sheen.rewind();
+        sheen.moveTo(x[0], y[0] - .14f);
+        for (int i = 1; i < length; i++) {
+            sheen.quadTo(x[i - 1], y[i - 1] - .14f,
+                    (x[i - 1] + x[i]) * .5f, (y[i - 1] + y[i]) * .5f - .14f);
+        }
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(.085f);
+        paint.setColor(0x56fffcee);
+        canvas.drawPath(sheen, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    private void outline(int length, float size) {
+        outline.rewind();
+        outline.moveTo(x[0] + nx[0] * size, y[0] + ny[0] * size);
+        edge(0, length - 1, 1, length, size);
+        int tip = length - 1;
+        float r = radius(tip, length, size);
+        outline.quadTo(x[tip] - ny[tip] * r * 1.35f, y[tip] + nx[tip] * r * 1.35f,
+                x[tip] - nx[tip] * r, y[tip] - ny[tip] * r);
+        edge(tip, 0, -1, length, -size);
+        outline.close();
+    }
+
+    private void edge(int start, int end, int step, int length, float size) {
+        for (int i = start; i != end; i += step) {
+            int next = i + step;
+            float r = radius(i, length, size), nextR = radius(next, length, size);
+            float ax = x[i] + nx[i] * r, ay = y[i] + ny[i] * r;
+            float bx = x[next] + nx[next] * nextR, by = y[next] + ny[next] * nextR;
+            outline.quadTo(ax, ay, (ax + bx) * .5f, (ay + by) * .5f);
+        }
+        float r = radius(end, length, size);
+        outline.lineTo(x[end] + nx[end] * r, y[end] + ny[end] * r);
+    }
+
+    private void decorate(Canvas canvas, SnakeSkin skin, int index, float pulse) {
+        float cx = x[index], cy = y[index] - .02f;
+        float side = index % 2 == 0 ? 1f : -1f;
+        float px = cx + nx[index] * side * (.42f + .18f * pulse);
+        float py = cy + ny[index] * side * (.42f + .18f * pulse);
+        switch (skin) {
+            case CLASSIC:
+                dot(canvas, cx, cy, .07f, 0x6673b047);
+                break;
+            case FIRE:
+                canvas.save();
+                canvas.translate(cx, cy);
+                canvas.rotate((float) Math.toDegrees(Math.atan2(-nx[index], ny[index])));
+                emblem.rewind();
+                emblem.moveTo(-.32f, .04f);
+                emblem.quadTo(-.14f, -.19f, .16f + .09f * pulse, -.12f);
+                emblem.quadTo(.05f, -.03f, .20f, .04f);
+                emblem.quadTo(.03f, .17f, -.32f, .04f);
+                paint.setColor(0xffffd675);
+                canvas.drawPath(emblem, paint);
+                canvas.restore();
+                dot(canvas, px, py, .024f + .038f * pulse, 0xfffa8a4b);
+                break;
+            case ICE:
+                diamond(canvas, cx, cy, .15f, 0xffe1fcff);
+                diamond(canvas, cx - .04f, cy - .035f, .075f, 0xff79cce6);
+                glint(canvas, px, py, .07f + .055f * pulse, 0xffcbf4ff);
+                break;
+            case DOTS:
+                dot(canvas, cx - .12f, cy + .055f, .11f, 0xff8348a9);
+                dot(canvas, cx + .12f, cy - .064f, .075f, 0xffffdbef);
+                dot(canvas, cx - .15f, cy + .025f, .024f, 0xffffd9f0);
+                bubble(canvas, px, py, .06f + .065f * pulse);
+                break;
+            case NEON:
+                paint.setColor(0xff12303c);
+                paint.setStrokeWidth(.15f);
+                canvas.drawLine(cx - .19f * ny[index], cy + .19f * nx[index],
+                        cx + .19f * ny[index], cy - .19f * nx[index], paint);
+                paint.setColor(0xffaffff2);
+                paint.setStrokeWidth(.046f + .018f * pulse);
+                canvas.drawLine(cx - .14f * ny[index], cy + .14f * nx[index],
+                        cx + .14f * ny[index], cy - .14f * nx[index], paint);
+                glint(canvas, px, py, .105f + .065f * pulse, 0xff8cfff0);
+                dot(canvas, cx - nx[index] * side * .47f, cy - ny[index] * side * .47f,
+                        .025f + .03f * pulse, 0xff42dacc);
+                break;
+            case RAINBOW:
+                glint(canvas, cx, cy, .105f + .065f * pulse, 0xfffff8ec);
+                glint(canvas, px, py, .11f + .08f * pulse, skin.surface(index + 2));
+                dot(canvas, cx - nx[index] * side * .47f, cy - ny[index] * side * .47f,
+                        .038f + .03f * pulse, skin.surface(index + 4));
+                dot(canvas, px + .12f, py + .10f, .03f, 0xfffff5da);
+                break;
+        }
+    }
+
+    private void dot(Canvas canvas, float cx, float cy, float radius, int color) {
+        paint.setColor(color);
+        canvas.drawCircle(cx, cy, radius, paint);
+    }
+
+    private void bubble(Canvas canvas, float cx, float cy, float radius) {
+        paint.setColor(0xaaffaedc);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(.034f);
+        canvas.drawCircle(cx, cy, radius, paint);
+        paint.setStyle(Paint.Style.FILL);
+        dot(canvas, cx - radius * .35f, cy - radius * .4f, .024f, 0xfffce8ff);
+    }
+
+    private void diamond(Canvas canvas, float cx, float cy, float radius, int color) {
+        emblem.rewind();
+        emblem.moveTo(cx, cy - radius);
+        emblem.lineTo(cx + radius * .74f, cy);
+        emblem.lineTo(cx, cy + radius);
+        emblem.lineTo(cx - radius * .74f, cy);
+        emblem.close();
+        paint.setColor(color);
+        canvas.drawPath(emblem, paint);
+    }
+
+    private void glint(Canvas canvas, float cx, float cy, float radius, int color) {
+        paint.setColor(color);
+        paint.setStrokeWidth(.039f);
+        canvas.drawLine(cx - radius, cy, cx + radius, cy, paint);
+        canvas.drawLine(cx, cy - radius, cx, cy + radius, paint);
+    }
+
+    private void drawHead(Canvas canvas, SnakeSkin skin) {
+        float angle = (float) Math.toDegrees(Math.atan2(y[0] - y[1], x[0] - x[1]));
+        canvas.save();
+        canvas.translate(x[0], y[0]);
+        canvas.rotate(angle);
+        paint.setColor(skin.side);
+        canvas.drawOval(-.39f, -.435f, .51f, .435f, paint);
+        paint.setColor(skin.head);
+        canvas.drawOval(-.38f, -.372f, .465f, .372f, paint);
+        paint.setColor(0x87fffce8);
+        canvas.drawOval(-.25f, -.29f, .005f, -.22f, paint);
+        for (int side = -1; side <= 1; side += 2) {
+            float eyeY = side * .186f;
+            paint.setColor(0xff172230);
+            canvas.drawCircle(.188f, eyeY, .147f, paint);
+            paint.setColor(0xfffff8e9);
+            canvas.drawCircle(.196f, eyeY, .126f, paint);
+            paint.setColor(0xff192231);
+            canvas.drawCircle(.238f, eyeY, .067f, paint);
+            paint.setColor(0xfffff8e9);
+            canvas.drawCircle(.25f, eyeY - .023f, .021f, paint);
+        }
+        canvas.restore();
+    }
+}
